@@ -20,9 +20,10 @@ with a native bar widget and panel for [Omarchy](https://omarchy.org).
 </div>
 
 > [!WARNING]
-> **Early development.** `molarchy clean`, `scan` and `history` work, with 7
-> user-level categories. Everything else in this README is still planned. The
-> full spec is in [SPEC.md](SPEC.md), and the screenshot below is a mock-up.
+> **Early development.** `clean` (15 categories, system ones included), `scan`,
+> `purge`, `installer` and `history` work. `uninstall`, `optimize`, `analyze`,
+> `status` and the Omarchy plugin are still planned. The full spec is in
+> [SPEC.md](SPEC.md), and the screenshot below is a mock-up.
 
 <p align="center">
   <img src="assets/clean-preview.svg" width="720" alt="Mock-up of molarchy clean: a table of categories with reclaimable sizes totalling 15.2 GiB, followed by a checklist to pick what to clean">
@@ -44,7 +45,7 @@ Molarchy brings that experience to Arch:
 
 | Command | What it does |
 |---|---|
-| `molarchy clean` | Scans 14 categories of caches, logs, temp files and leftovers, shows what each would free, then cleans what you pick |
+| `molarchy clean` | Scans 15 categories of caches, logs, temp files and leftovers, shows what each would free, then cleans what you pick |
 | `molarchy uninstall <app>` | Removes a package **and** the config, data and cache it leaves behind. Your personal data is kept unless you ask |
 | `molarchy optimize` | Maintenance: `fstrim`, btrfs health, DNS flush, font and desktop cache rebuilds, failed units, SMART |
 | `molarchy analyze [path]` | Interactive disk explorer TUI with vim keys, filtering and moves to Trash |
@@ -206,7 +207,7 @@ mise run lint
 
 - [x] Design ([DESIGN.md](DESIGN.md))
 - [x] **v0.1:** `clean`, `scan`, `history` with 7 user-level categories, `--dry-run`/`--yes`/`--json`, whitelist, audit log, 70 tests
-- [ ] **v0.2:** system categories (pacman, journal, snapshots), app leftovers, flatpak, `purge`, `installer`, Arch CI
+- [x] **v0.2:** system categories through a root helper (pacman, orphans, journal, core dumps, temp files, snapshots), app leftovers, flatpak, `purge`, `installer`, Arch CI
 - [ ] **v0.3:** Omarchy plugin: bar widget, panel, background scan
 - [ ] **v0.4:** `analyze` and `status` TUIs
 - [ ] **v0.5:** `uninstall` and `optimize`

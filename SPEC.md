@@ -36,7 +36,8 @@ reports `status: "unavailable"` with a reason.
 /usr/lib/molarchy/lib/*.sh                shared bash libraries
 /usr/lib/molarchy/categories/*.sh         clean categories
 /usr/lib/molarchy/commands/*.sh           subcommands
-/usr/lib/molarchy/molarchy-root           root helper (see §6.4)
+/usr/lib/molarchy/lib/molarchy-root       root helper (see §6.4)
+/usr/lib/molarchy/lib/leftovers-keep.txt  names never treated as leftovers (§7.6)
 /usr/lib/molarchy/molarchy-analyze        Go binary
 /usr/lib/molarchy/molarchy-status         Go binary
 /usr/share/polkit-1/actions/org.molarchy.root.policy
@@ -195,7 +196,7 @@ to show "busy").
 
 ### 6.4 Root helper
 
-Root work never runs arbitrary paths. `/usr/lib/molarchy/molarchy-root` is a
+Root work never runs arbitrary paths. `/usr/lib/molarchy/lib/molarchy-root` is a
 small fixed script that accepts **only** an action id and validated numeric or
 size arguments:
 
@@ -229,11 +230,20 @@ CATEGORY_GROUP=system                  # system | developer | desktop
 CATEGORY_ROOT=1                        # 1 if clean needs root
 CATEGORY_DEFAULT_SELECTED=1            # ticked in the checklist by default
 CATEGORY_ORDER=40                      # display order
+CATEGORY_REVIEW=0                      # 1: pick individual items before cleaning
+CATEGORY_REVIEW_SELECTED=1             # items ticked by default in that review
 
 category_detect()  # return 0 = applies; 1 = unavailable (set REASON)
-category_scan()    # fill BYTES (int), NOTE (string), ITEMS (array of "bytes<TAB>path"), or set REASON
+category_scan()    # fill BYTES (int), NOTE (string), ITEMS (array of "bytes<TAB>path<TAB>label"),
+                   # or set REASON; set UNSIZED=1 when items exist but can't be sized
 category_clean()   # perform; honour DRY_RUN; set BYTES_FREED; return 0 / 1 / 3
 ```
+
+Item paths MAY be placeholders (`pkg:libfoo`, `docker:images`, `snapper:root`)
+when the category sets `BYTES_FREED` itself. Root categories call
+`root_run <action> [args]`, which adds the helper's `bytesFreed`. After a
+review, the runner gets the picked item paths in `MOLARCHY_SELECTION`
+(newline separated) and drops every other item before `category_clean`.
 
 Rules:
 
@@ -263,15 +273,15 @@ Defaults: user-scope unless marked root. "Ticked" = `CATEGORY_DEFAULT_SELECTED`.
 | 2 | `orphans` | system | ✔ | ✔ | always | `pacman -Qtdq`, sum `Installed Size` | `molarchy-root orphans-remove`. The list is shown before confirmation |
 | 3 | `journal` | system | ✔ | ✔ | `journalctl` | `--disk-usage` minus `journal_max`, floor 0 | `molarchy-root journal-vacuum` |
 | 4 | `coredumps` | system | ✔ | ✔ | dir exists | size of `/var/lib/systemd/coredump` | `molarchy-root coredumps-clear` |
-| 5 | `tmp` | system | ✔ | ✔ | always | files in `/var/tmp` not accessed for `tmp_age_days`, excluding `systemd-private-*` and sockets | `molarchy-root tmp-clear` |
-| 6 | `snapshots` | system | ✔ | ✘ | snapper with ≥ 1 config | `snapper --csvout list`, `number` type only, beyond `snapshot_keep`. Size from btrfs qgroups if enabled, else `NOTE="size unknown"` with BYTES 0 | `molarchy-root snapshots-prune` |
+| 5 | `tmp` | system | ✔ | ✔ | `/var/tmp` exists | regular files in `/var/tmp` neither accessed nor modified for `tmp_age_days`, excluding `systemd-private-*`. Only files the user can see are counted | `molarchy-root tmp-clear` |
+| 6 | `snapshots` | system | ✔ | ✘ | snapper with ≥ 1 config in `/etc/conf.d/snapper` | snapper refuses unprivileged users, so the scan reads each config's `NUMBER_LIMIT`: above `snapshot_keep` means `UNSIZED` with `NOTE="size unknown"` | `molarchy-root snapshots-prune` lists `number`-cleanup snapshots as root and deletes the oldest beyond `snapshot_keep`, never #0, the default or the active one |
 | 7 | `aur` | developer | | ✔ | yay or paru cache dir exists | sizes of `~/.cache/yay/*`, `~/.cache/paru/clone/*` | `safe_remove` each |
 | 8 | `dev-caches` | developer | | ✔ | any known cache dir exists | see §7.4 | per tool, see §7.4 |
 | 9 | `browser-binaries` | developer | | ✔ | dir exists | `~/.cache/ms-playwright`, `~/.cache/puppeteer` | `safe_remove` |
 | 10 | `docker` | developer | | ✔ | `docker info` succeeds within 5 s | `docker system df` reclaimable for images, containers and build cache. **Never volumes**. NOTE `up to` | `docker container prune -f`, `docker image prune -f`, `docker builder prune -f` |
 | 11 | `browsers` | desktop | | ✔ | any known cache dir exists | §7.5. Skips a browser while its process is running (NOTE names it) | `safe_remove` the cache dirs of browsers that aren't running |
 | 12 | `app-caches` | desktop | | ✔ | always | `~/.cache/thumbnails`, `~/.cache/mesa_shader_cache*`, `~/.cache/qtshadercache*`, `~/.cache/nvidia/GLCache`, `~/.cache/fontconfig` | `safe_remove` contents |
-| 13 | `flatpak` | desktop | | ✔ | `flatpak` | `flatpak uninstall --unused --dry-run`-equivalent (list unused refs and sum installed sizes) | `flatpak uninstall --unused -y` (user and system installs; system may prompt polkit) |
+| 13 | `flatpak` | desktop | | ✔ | `flatpak` | flatpak has no dry run for `--unused`, so estimate read-only: runtimes no app uses, where an extension (`X.GL.default`, `X.Locale`) counts as used when `X` is. `NOTE` starts with `about` | `flatpak uninstall --unused -y --noninteractive` decides for real |
 | 14 | `trash` | desktop | | ✔ | trash dir non-empty | `~/.local/share/Trash/{files,info}` and `$mount/.Trash-$UID` | `gio trash --empty` |
 | 15 | `leftovers` | desktop | | ✘ | always | §7.6 | `safe_trash` each |
 
@@ -441,8 +451,9 @@ molarchy purge [paths…] [-n] [-y] [--json] [--days N] [--paths] [--all]
   (needs `pyproject.toml`, `requirements*.txt` or `setup.py`), `build` and
   `dist` (need `package.json`, `pyproject.toml`, `build.gradle*`, `CMakeLists.txt`
   or `meson.build` next to them), `.next`, `.nuxt`, `.svelte-kit`, `.turbo`,
-  `.parcel-cache`, `.angular`, `.gradle`, `.dart_tool`, `__pycache__` (grouped),
-  `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `zig-cache`, `.zig-cache`.
+  `.parcel-cache`, `.angular`, `.gradle`, `.dart_tool`, `.pytest_cache`,
+  `.mypy_cache`, `.ruff_cache`, `zig-cache`, `.zig-cache`. (`__pycache__` is
+  left out: hundreds of tiny entries for almost no space.)
 - Walk: `find -P -xdev`, pruned at each artifact (no descent into
   `node_modules`), skipping hidden dirs other than the artifact names.
 - Protection. An artifact is **excluded** if:
@@ -450,9 +461,13 @@ molarchy purge [paths…] [-n] [-y] [--json] [--days N] [--paths] [--all]
   - it contains a nested `.git`, or
   - it or its project contains a deploy key (`*.pem`, `id_*`, `*.key`) inside the artifact, or
   - it's whitelisted.
-- Idle: project activity = the newest mtime among the project's files,
-  excluding artifact dirs and `.git`, at most 3 levels deep. Projects active
-  within `purge_idle_days` are listed but unticked (`--all` ticks them too).
+- Project: the git repository containing the artifact (`git rev-parse
+  --show-toplevel`), so a monorepo is one project; otherwise the artifact's
+  parent folder.
+- Idle: the later of the last commit and the newest mtime among the project's
+  files (excluding artifact dirs and `.git`, at most 3 levels deep). Projects
+  active within `purge_idle_days` are listed but unticked (`--all` ticks them
+  too).
 - Output is grouped by project: project path, age, and the artifacts beneath it
   with sizes.
 - Deletion is permanent via `safe_remove`. `--json` returns
@@ -460,8 +475,8 @@ molarchy purge [paths…] [-n] [-y] [--json] [--days N] [--paths] [--all]
 
 ### 9.4 `installer`
 
-Scans `~/Downloads`, `~/Desktop`, `$XDG_DOWNLOAD_DIR`, `~/.cache/yay/*/`
-(built packages only) and `~/.cache/paru/clone/*/` for files older than
+Scans `~/Downloads`, `~/Desktop` and `$XDG_DOWNLOAD_DIR` (two levels deep;
+AUR helper caches belong to the `aur` category) for files older than
 `installer_age_days` matching `*.iso`, `*.img` (> 100 MiB), `*.AppImage`,
 `*.pkg.tar.zst`, `*.pkg.tar.xz`, `*.deb`, `*.rpm`, `*.flatpakref`,
 `*.flatpak`, `*.run`, and archives (`*.zip`, `*.tar.*`) whose name contains
@@ -655,7 +670,7 @@ whose QML owns its panel, using `qs.Commons` / `qs.Ui` components.
   - Hero: total reclaimable, "scanned 3 h ago", and a Rescan button.
   - Rows for `ok` categories: label, size, note, and a Clean button.
     - Non-root rows run `molarchy clean --only <id> --yes --json`.
-    - Root rows run `pkexec /usr/lib/molarchy/molarchy-root …`, with arguments
+    - Root rows run `pkexec /usr/lib/molarchy/lib/molarchy-root …`, with arguments
       built from the scan.
     - Review-type categories (`orphans`, `leftovers`) show "Review…", which
       opens `molarchy clean --only <id>` in a floating terminal.
@@ -762,7 +777,7 @@ container. The QML is tested manually per release using the checklist in
 | Topic | Decision | Why |
 |---|---|---|
 | Snapshot default | Keep 2 `number` snapshots, unticked by default | Omarchy's snapper already caps at 5 (`NUMBER_LIMIT=5`), so keeping 5 would never free anything |
-| Snapshot sizing | qgroups if enabled, else "size unknown" | Turning on quotas has a performance cost and is not our call |
+| Snapshot sizing | Always "size unknown" in the scan; the root helper reports how many it deleted | snapper won't list snapshots for a normal user, and btrfs frees their space asynchronously anyway |
 | Plugin kind | Single `bar-widget` that owns its panel and timer | Matches `omarchy.agents`. No separate `service` kind needed |
 | Background scan | Plugin timer, not a systemd unit | Plain-Arch users can add a user timer running `molarchy scan` (documented, not installed) |
 | Root execution | Fixed-action root helper via sudo/pkexec | No arbitrary paths ever run as root |

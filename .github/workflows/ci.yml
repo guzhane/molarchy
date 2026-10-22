@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: mise run lint
+
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed bash coreutils findutils gawk grep sed jq gum \
+            glib2 git util-linux procps-ng pacman-contrib bats
+      - uses: actions/checkout@v4
+      # Root can read anything, which would defeat the fail-closed whitelist
+      # tests, and molarchy is meant to run as a normal user anyway.
+      - name: Run tests as an unprivileged user
+        run: |
+          useradd -m tester
+          chown -R tester "$GITHUB_WORKSPACE"
+          su tester -c "cd '$GITHUB_WORKSPACE' && bats -r tests"

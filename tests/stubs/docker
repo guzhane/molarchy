@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Fake docker. Unreachable unless STUB_DOCKER=1.
+source "$(dirname "$0")/_log"
+[[ ${STUB_DOCKER:-0} == 1 ]] || {
+  echo "Cannot connect to the Docker daemon" >&2
+  exit 1
+}
+case "$1 $2" in
+  "info "*) echo "Server Version: 99" ;;
+  "system df")
+    printf 'Images\t1.5GB (40%%)\nContainers\t12kB (100%%)\nLocal Volumes\t9GB (90%%)\nBuild Cache\t300MB\n'
+    ;;
+  "container prune") echo "Total reclaimed space: 12kB" ;;
+  "image prune") echo "Total reclaimed space: 1GB" ;;
+  "builder prune") echo "Total reclaimed space: 300MB" ;;
+  *) exit 1 ;;
+esac

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake npm: `npm cache clean --force` empties ~/.npm/_cacache; STUB_NPM_FAIL=1 fails.
+source "$(dirname "$0")/_log"
+[[ ${STUB_NPM_FAIL:-0} == 1 ]] && {
+  echo "npm ERR! EACCES" >&2
+  exit 1
+}
+[[ "$1 $2" == "cache clean" ]] && find "$HOME/.npm/_cacache" -mindepth 1 -delete 2>/dev/null
+exit 0

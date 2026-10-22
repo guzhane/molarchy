@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Runs one category in its own process so a hang or crash stays contained:
+#
+#   run-category meta  <file>   static metadata only
+#   run-category scan  <file>   detect + scan
+#   run-category clean <file>   detect + scan + clean
+#
+# Prints one JSON object (SPEC §8.1 category entry). Deliberately no `set -e`:
+# category code probes tools that are allowed to fail, and every outcome has to
+# end up in the JSON rather than abort the process.
+
+set -uo pipefail
+shopt -s nullglob
+
+LIB_DIR=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+# shellcheck source=core.sh
+source "$LIB_DIR/core.sh"
+# shellcheck source=whitelist.sh
+source "$LIB_DIR/whitelist.sh"
+# shellcheck source=oplog.sh
+source "$LIB_DIR/oplog.sh"
+# shellcheck source=safety.sh
+source "$LIB_DIR/safety.sh"
+# shellcheck source=category.sh
+source "$LIB_DIR/category.sh"
+
+op=$1 file=$2
+
+CATEGORY_ROOT=0
+CATEGORY_DEFAULT_SELECTED=1
+CATEGORY_ORDER=500
+# shellcheck disable=SC1090
+source "$file"
+export CATEGORY_ID
+whitelist_from_env
+
+status=ok result='' clean_rc=0
+
+if [[ $op != meta ]]; then
+  if ! category_detect; then
+    status=unavailable
+  elif ! category_scan; then
+    status=error
+    REASON=${REASON:-scan failed}
+  else
+    if [[ -z $BYTES ]]; then
+      BYTES=$(printf '%s\n' "${ITEMS[@]}" | cut -f1 | sum)
+    fi
+    ((BYTES > 0)) || status=empty
+  fi
+fi
+
+if [[ $op == clean && $status == ok ]]; then
+  category_clean
+  clean_rc=$?
+  if [[ -z $BYTES_FREED ]]; then
+    mapfile -t paths < <(item_paths)
+    if dry_run; then
+      BYTES_FREED=$BYTES
+    else
+      BYTES_FREED=$((BYTES - $(bytes_of "${paths[@]}")))
+      ((BYTES_FREED >= 0)) || BYTES_FREED=0
+    fi
+  fi
+  if ((clean_rc == 0)); then result=cleaned; else result=failed; fi
+fi
+
+printf '%s\n' "${ITEMS[@]}" | jq -R -s -c \
+  --arg id "$CATEGORY_ID" --arg label "$CATEGORY_LABEL" --arg group "$CATEGORY_GROUP" \
+  --arg status "$status" --argjson bytes "${BYTES:-0}" --arg note "$NOTE" \
+  --argjson root "$CATEGORY_ROOT" --argjson selected "$CATEGORY_DEFAULT_SELECTED" \
+  --argjson order "$CATEGORY_ORDER" --arg reason "$REASON" \
+  --arg result "$result" --argjson freed "${BYTES_FREED:-0}" '
+  {
+    id: $id, label: $label, group: $group, order: $order, status: $status,
+    bytes: (if $status == "ok" then $bytes else 0 end),
+    note: (if $note == "" then null else $note end),
+    needsRoot: ($root == 1), defaultSelected: ($selected == 1),
+    reason: (if $reason == "" then null else $reason end),
+    items: (split("\n") | map(select(length > 0) | split("\t")
+      | {bytes: (.[0] | tonumber), path: .[1], label: (if (.[2] // "") == "" then null else .[2] end)}))
+  }
+  + (if $result == "" then {} else {result: $result, bytesFreed: $freed} end)'
+
+exit "$clean_rc"

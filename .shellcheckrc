@@ -1,0 +1,5 @@
+# Sourced files share globals (paths, category state), so per-file
+# "appears unused" warnings are noise here.
+disable=SC2034
+source-path=SCRIPTDIR
+external-sources=true

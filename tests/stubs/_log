@@ -1,0 +1,2 @@
+# Sourced by stubs: record the call for assertions.
+printf '%s\n' "$(basename "$0") $*" >>"${STUB_LOG:-/dev/null}"

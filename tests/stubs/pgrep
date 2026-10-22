@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Pretend the processes named in $STUB_RUNNING (space separated) are running.
+source "$(dirname "$0")/_log"
+name=${!#}
+for p in ${STUB_RUNNING:-}; do [[ $p == "$name" ]] && exit 0; done
+exit 1

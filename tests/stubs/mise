@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake mise: `mise cache clear` empties the cache like the real one.
+source "$(dirname "$0")/_log"
+[[ "$1 $2" == "cache clear" ]] && find "$XDG_CACHE_HOME/mise" -mindepth 1 -delete 2>/dev/null
+exit 0

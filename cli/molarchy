@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# molarchy: reclaim disk space on Arch Linux. See SPEC.md for the contract.
+
+set -Eeuo pipefail
+shopt -s nullglob
+
+SELF=$(realpath -- "${BASH_SOURCE[0]}")
+# A checkout keeps lib/ next to this script; a package installs it under /usr/lib.
+if [[ -n ${MOLARCHY_LIB_DIR:-} ]]; then
+  BASE_DIR=$MOLARCHY_LIB_DIR
+elif [[ -d ${SELF%/*}/lib ]]; then
+  BASE_DIR=${SELF%/*}
+else
+  BASE_DIR=/usr/lib/molarchy
+fi
+LIB_DIR=$BASE_DIR/lib
+CATEGORIES_DIR=${MOLARCHY_CATEGORIES_DIR:-$BASE_DIR/categories}
+COMMANDS_DIR=$BASE_DIR/commands
+
+# shellcheck source=lib/core.sh
+source "$LIB_DIR/core.sh"
+# shellcheck source=lib/config.sh
+source "$LIB_DIR/config.sh"
+# shellcheck source=lib/whitelist.sh
+source "$LIB_DIR/whitelist.sh"
+# shellcheck source=lib/oplog.sh
+source "$LIB_DIR/oplog.sh"
+# shellcheck source=lib/scan.sh
+source "$LIB_DIR/scan.sh"
+
+usage() {
+  cat <<EOF
+molarchy $MOLARCHY_VERSION - reclaim disk space on Arch Linux
+
+Usage: molarchy [global flags] <command> [flags]
+
+Commands:
+  clean        scan categories, then pick what to clean
+  scan         scan only and refresh the cached result
+  history      show what molarchy has deleted
+  version      print the version
+
+Global flags:
+  -n, --dry-run   change nothing; show what would happen
+  -y, --yes       no prompts; clean the categories ticked by default
+      --json      machine-readable output on stdout
+      --debug     trace to stderr
+  -q, --quiet     errors only
+      --no-color  plain output
+  -h, --help      this help (or: molarchy <command> --help)
+
+Run 'molarchy' with no command for an interactive menu.
+EOF
+}
+
+interactive() {
+  [[ -t 0 && -t 1 && ${MOLARCHY_JSON:-0} != 1 && ${ASSUME_YES:-0} != 1 ]]
+}
+
+acquire_lock() {
+  (
+    umask 077
+    mkdir -p "$CACHE_DIR"
+  )
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || die "$EXIT_LOCKED" "another molarchy run is in progress"
+}
+
+release_lock() { exec 9>&-; }
+
+new_run_id() {
+  if [[ -r /proc/sys/kernel/random/uuid ]]; then
+    cat /proc/sys/kernel/random/uuid
+  else
+    printf '%x%x\n' "$(date +%s)" "$$"
+  fi
+}
+
+menu() {
+  local choice
+  choice=$(gum choose --header "molarchy" "Clean" "Scan" "History" "Quit") || exit "$EXIT_CANCELLED"
+  case $choice in
+    Clean) run_command clean ;;
+    Scan) run_command scan ;;
+    History) run_command history ;;
+    *) exit 0 ;;
+  esac
+}
+
+run_command() {
+  local cmd=$1
+  shift
+  case $cmd in
+    clean | scan | history)
+      export MOLARCHY_CMD=$cmd
+      # shellcheck disable=SC1090
+      source "$COMMANDS_DIR/$cmd.sh"
+      "cmd_$cmd" "$@"
+      ;;
+    version) echo "molarchy $MOLARCHY_VERSION" ;;
+    help) usage ;;
+    purge | installer | uninstall | optimize | analyze | status | completion | update | remove)
+      die "$EXIT_USAGE" "'$cmd' is planned but not built yet (see the roadmap in README.md)"
+      ;;
+    *) die "$EXIT_USAGE" "unknown command '$cmd' (see: molarchy --help)" ;;
+  esac
+}
+
+main() {
+  local cmd='' args=()
+  export DRY_RUN=0 ASSUME_YES=0 MOLARCHY_JSON=0 MOLARCHY_DEBUG=0 MOLARCHY_QUIET=0
+
+  while (($#)); do
+    case $1 in
+      -n | --dry-run) DRY_RUN=1 ;;
+      -y | --yes) ASSUME_YES=1 ;;
+      --json) MOLARCHY_JSON=1 ;;
+      --debug) MOLARCHY_DEBUG=1 ;;
+      -q | --quiet) MOLARCHY_QUIET=1 ;;
+      --no-color) export MOLARCHY_COLOR=never ;;
+      -V | --version) cmd=version ;;
+      -h | --help) [[ -n $cmd ]] && args+=("$1") || cmd=help ;;
+      -*) args+=("$1") ;;
+      *) if [[ -z $cmd ]]; then cmd=$1; else args+=("$1"); fi ;;
+    esac
+    shift
+  done
+
+  config_load
+  setup_colors
+  MOLARCHY_RUN_ID=$(new_run_id)
+  export MOLARCHY_RUN_ID
+
+  trap 'exit 130' INT
+  if [[ -z $cmd ]]; then
+    if interactive; then menu; else usage; fi
+    return
+  fi
+  run_command "$cmd" "${args[@]}"
+}
+
+main "$@"

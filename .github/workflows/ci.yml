@@ -30,7 +30,8 @@ jobs:
             glib2 git util-linux procps-ng pacman-contrib bats go
       - uses: actions/checkout@v4
       - name: Build the Go helpers
-        run: go build -trimpath -o cli/bin/ ./cmd/...
+        # The checkout belongs to another uid here, so git (and Go VCS stamping) balk.
+        run: go build -buildvcs=false -trimpath -o cli/bin/ ./cmd/...
       # Root can read anything, which would defeat the fail-closed whitelist
       # tests, and molarchy is meant to run as a normal user anyway.
       - name: Run tests as an unprivileged user

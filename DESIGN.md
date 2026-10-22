@@ -54,7 +54,7 @@ checklist. A non-interactive run without `--yes` only reports.
 | Journal | Logs over a size cap | `journalctl --vacuum-size` (default 200M) | yes |
 | Core dumps | `/var/lib/systemd/coredump` | Delete | yes |
 | Temp files | Old files in `/var/tmp`, `~/.local/share/Trash` | Age-based for `/var/tmp`; Trash is emptied | partly |
-| Snapshots | Btrfs snapper snapshots | Keep the last N (default 5). Never delete the current snapshot or one tied to the latest update | yes |
+| Snapshots | Btrfs snapper snapshots | Keep the newest N `number` snapshots (default 2; Omarchy's snapper already caps at 5). Unticked by default | yes |
 | Dev tool caches | npm, pnpm, yarn, bun, uv, pip, go, cargo, node-gyp, gradle, maven, ... | The tool's own clean command if one exists, otherwise delete the cache dir | no |
 | Browser binaries | Playwright, Puppeteer | Delete; they download again on demand | no |
 | Browser caches | Chromium, Chrome, Brave, Helium, Firefox, ... | Delete, skipped while that browser is running | no |
@@ -154,11 +154,12 @@ removing.
 - **Panel:** one row per category showing size and note, with a Clean button
   per row and Clean all. Also shows snapshot usage, the purge total with an
   "Open in terminal" button, and buttons for analyze and status.
-- **Service:** runs `molarchy clean --dry-run --json` on a configurable interval
-  (default daily) and after each clean, and writes
-  `~/.cache/molarchy/scan.json`. The widget only reads that file and never
-  scans itself.
-- Root categories run through `pkexec`.
+- **Scanner:** a timer inside the widget runs `molarchy scan` on a
+  configurable interval (default daily) and after each clean. The scan writes
+  `~/.cache/molarchy/scan.json`, which the widget reads. It's a single
+  `bar-widget` plugin that owns its panel, like Omarchy's own `agents` plugin.
+- Root categories run through `pkexec` and a fixed-action root helper
+  (`molarchy-root`) that never takes arbitrary paths.
 - If the `molarchy` CLI is not on PATH, the widget shows an install hint.
 
 ## Architecture
@@ -168,7 +169,7 @@ so the plugin lives there and the CLI sits beside it.
 
 ```
 manifest.json          Omarchy plugin manifest
-plugin/                QML: bar widget, panel, service
+plugin/                QML: bar widget + panel + scan timer
 cli/
   molarchy             entry point and dispatch
   lib/                 shared helpers: ui, sizes, safety, oplog, json
@@ -233,8 +234,5 @@ same output.
 
 ## Open questions
 
-- Default number of snapshots to keep, and how to spot the snapshot tied to the
-  latest update reliably.
-- How to match app leftovers to packages without false positives (the package
-  file list, desktop entries, a curated alias map).
-- GitHub owner for the repo and the plugin id (`<owner>.molarchy`).
+Resolved in [SPEC.md](SPEC.md) §14: the snapshot default, leftover matching
+and the plugin id (`guzhane.molarchy`). Remaining questions are in SPEC.md §15.

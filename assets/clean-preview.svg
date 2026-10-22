@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="540" viewBox="0 0 780 540" role="img" aria-label="Mockup of molarchy clean showing reclaimable space per category">
+  <style>
+    text { font-family: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", "Noto Sans Mono", monospace; font-size: 14px; }
+    .fg { fill: #c0caf5; }
+    .dim { fill: #565f89; }
+    .head { fill: #7aa2f7; font-weight: bold; }
+    .size { fill: #e0af68; }
+    .green { fill: #9ece6a; }
+    .purple { fill: #bb9af7; }
+    .total { fill: #9ece6a; font-weight: bold; }
+  </style>
+  <rect width="780" height="540" rx="12" fill="#1a1b26"/>
+  <path d="M0 36 V12 A12 12 0 0 1 12 0 H768 A12 12 0 0 1 780 12 V36 Z" fill="#16161e"/>
+  <circle cx="22" cy="18" r="6" fill="#f7768e"/>
+  <circle cx="42" cy="18" r="6" fill="#e0af68"/>
+  <circle cx="62" cy="18" r="6" fill="#9ece6a"/>
+  <text x="390" y="23" text-anchor="middle" class="dim">molarchy clean</text>
+
+  <text x="24" y="70" class="green">❯</text><text x="44" y="70" class="fg">molarchy clean</text>
+  <text x="24" y="96" class="dim">Scanning 14 categories…</text>
+  <text x="40" y="132" class="head">Category</text><text x="330" y="132" text-anchor="end" class="head">Size</text><text x="356" y="132" class="head">Note</text>
+  <text x="40" y="156" class="fg">Pacman package cache</text><text x="330" y="156" text-anchor="end" class="size">1.2 GiB</text><text x="356" y="156" class="dim">keeps 1 version</text>
+  <text x="40" y="178" class="fg">Orphaned packages</text><text x="330" y="178" text-anchor="end" class="size">312.0 MiB</text><text x="356" y="178" class="dim">6 packages</text>
+  <text x="40" y="200" class="fg">Systemd journal</text><text x="330" y="200" text-anchor="end" class="size">640.0 MiB</text><text x="356" y="200" class="dim">keeps 200M</text>
+  <text x="40" y="222" class="fg">Snapshots</text><text x="330" y="222" text-anchor="end" class="size">3.6 GiB</text><text x="356" y="222" class="dim">keeps last 2</text>
+  <text x="40" y="244" class="fg">Dev tool caches</text><text x="330" y="244" text-anchor="end" class="size">4.1 GiB</text><text x="356" y="244" class="dim">npm, pnpm, uv, bun</text>
+  <text x="40" y="266" class="fg">Browser binaries</text><text x="330" y="266" text-anchor="end" class="size">1.8 GiB</text><text x="356" y="266" class="dim">playwright</text>
+  <text x="40" y="288" class="fg">Browser caches</text><text x="330" y="288" text-anchor="end" class="size">920.0 MiB</text><text x="356" y="288" class="dim">skips open: firefox</text>
+  <text x="40" y="310" class="fg">Docker leftovers</text><text x="330" y="310" text-anchor="end" class="size">2.3 GiB</text><text x="356" y="310" class="dim">volumes kept</text>
+  <text x="40" y="332" class="fg">App leftovers</text><text x="330" y="332" text-anchor="end" class="size">410.0 MiB</text><text x="356" y="332" class="dim">9 folders → Trash</text>
+  <line x1="40" y1="346" x2="330" y2="346" stroke="#292e42"/>
+  <text x="40" y="364" class="fg">Reclaimable</text><text x="330" y="364" text-anchor="end" class="total">15.2 GiB</text>
+  <text x="24" y="400" class="purple">Clean which?</text>
+  <text x="24" y="424" class="green">❯</text>
+  <text x="44" y="424" class="green">✓</text><text x="64" y="424" class="fg">Pacman package cache</text>
+  <text x="44" y="446" class="green">✓</text><text x="64" y="446" class="fg">Orphaned packages</text>
+  <text x="44" y="468" class="green">✓</text><text x="64" y="468" class="fg">Systemd journal</text>
+  <text x="44" y="490" class="dim">○</text><text x="64" y="490" class="dim">Snapshots</text>
+  <text x="24" y="518" class="dim">↑/↓ move · space toggle · enter confirm</text>
+</svg>

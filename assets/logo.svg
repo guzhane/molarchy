@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="Molarchy logo">
+  <defs><clipPath id="badge"><rect width="160" height="160" rx="36"/></clipPath></defs>
+  <g clip-path="url(#badge)">
+  <rect width="160" height="160" fill="#1a1b26"/>
+  <!-- sparkles -->
+  <path d="M124 30 L128 42 L140 46 L128 50 L124 62 L120 50 L108 46 L120 42 Z" fill="#7aa2f7"/>
+  <path d="M38 40 L40.5 47.5 L48 50 L40.5 52.5 L38 60 L35.5 52.5 L28 50 L35.5 47.5 Z" fill="#bb9af7"/>
+  <!-- mole -->
+  <ellipse cx="80" cy="96" rx="32" ry="34" fill="#565f89"/>
+  <ellipse cx="80" cy="104" rx="20" ry="18" fill="#6b7299"/>
+  <circle cx="68" cy="88" r="3.5" fill="#1a1b26"/>
+  <circle cx="92" cy="88" r="3.5" fill="#1a1b26"/>
+  <ellipse cx="80" cy="102" rx="9" ry="6.5" fill="#f7a8c0"/>
+  <circle cx="80" cy="100" r="3" fill="#e07a95"/>
+  <!-- mound -->
+  <path d="M0 160 L0 150 C 28 110, 132 110, 160 150 L160 160 Z" fill="#9e7a52"/>
+  <path d="M0 150 C 28 110, 132 110, 160 150" fill="none" stroke="#c49a6c" stroke-width="3"/>
+  <circle cx="44" cy="140" r="3" fill="#7d5f3e"/>
+  <circle cx="112" cy="136" r="2.5" fill="#7d5f3e"/>
+  <circle cx="86" cy="146" r="2" fill="#7d5f3e"/>
+  <!-- paws -->
+  <ellipse cx="62" cy="122" rx="9" ry="5.5" fill="#f7a8c0"/>
+  <ellipse cx="98" cy="122" rx="9" ry="5.5" fill="#f7a8c0"/>
+  </g>
+</svg>

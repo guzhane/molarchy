@@ -31,13 +31,10 @@ dev_cache_entries() {
     composer "$cache/composer" \
     mise "$cache/mise"
 
-  p=$cache/uv
-  has uv && p=$(timeout 5 uv cache dir 2>/dev/null || echo "$p")
-  printf '%s\t%s\n' uv "$p"
-
-  p=$cache/go-build
-  has go && p=$(timeout 5 go env GOCACHE 2>/dev/null || echo "$p")
-  printf '%s\t%s\n' go "$p"
+  # Resolved from env and the tools' documented defaults, never by running
+  # them: `go env` alone writes telemetry files, and a scan must not write.
+  printf '%s\t%s\n' uv "${UV_CACHE_DIR:-$cache/uv}"
+  printf '%s\t%s\n' go "${GOCACHE:-$cache/go-build}"
 }
 
 category_detect() {

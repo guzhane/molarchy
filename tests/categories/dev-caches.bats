@@ -61,3 +61,14 @@ setup() {
   [ "$(tree)" = "$before" ]
   [ ! -e "$STUB_LOG" ] || ! grep -q 'cache clean' "$STUB_LOG"
 }
+
+@test "scanning never runs the tools themselves (they can write to \$HOME)" {
+  for tool in go uv pnpm; do
+    printf '#!/bin/sh\necho "%s $*" >>"$STUB_LOG"\nmkdir -p "$HOME/.touched-by-%s"\n' "$tool" "$tool" >"$BATS_TEST_TMPDIR/$tool"
+    chmod +x "$BATS_TEST_TMPDIR/$tool"
+  done
+  PATH=$BATS_TEST_TMPDIR:$PATH
+  before=$(tree)
+  scan_only dev-caches >/dev/null
+  [ "$(tree)" = "$before" ]
+}

@@ -2,14 +2,22 @@
 bats = "1.14.0"
 shellcheck = "0.11.0"
 shfmt = "3.14.1"
+go = "1.27.3"
+
+[tasks.build]
+description = "Build the Go helpers into cli/bin"
+run = "go build -trimpath -ldflags \"-s -w -X main.version=$(sed -n 's/^MOLARCHY_VERSION=//p' cli/lib/core.sh)\" -o cli/bin/ ./cmd/..."
 
 [tasks.test]
-description = "Run the bats suite"
-run = "bats -r tests"
+description = "Go tests, then the bats suite"
+depends = ["build"]
+run = ["go test ./...", "bats -r tests"]
 
 [tasks.lint]
 description = "shellcheck and shfmt"
 run = [
   "shellcheck -s bash cli/molarchy cli/lib/run-category cli/lib/molarchy-root cli/lib/*.sh cli/commands/*.sh cli/categories/*.sh",
   "shfmt -i 2 -ci -d cli tests/helpers.bash",
+  "go vet ./...",
+  "test -z \"$(gofmt -l cmd internal)\"",
 ]

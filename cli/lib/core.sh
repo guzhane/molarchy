@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Core helpers shared by every molarchy script: paths, output and sizes.
 
-MOLARCHY_VERSION=0.2.0
+MOLARCHY_VERSION=0.3.0
 MOLARCHY_SCHEMA=1
 
 CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/molarchy

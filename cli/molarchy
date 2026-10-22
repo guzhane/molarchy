@@ -41,6 +41,8 @@ Commands:
   scan         scan only and refresh the cached result
   purge        remove build artifacts from idle projects
   installer    remove leftover installers from Downloads
+  analyze      explore disk usage (TUI, or --json)
+  status       system dashboard with a health score (TUI, or --json)
   history      show what molarchy has deleted
   version      print the version
 
@@ -100,15 +102,42 @@ menu_header() {
 menu() {
   local choice
   choice=$(gum choose --header "$(menu_header)" \
-    "Clean" "Purge build artifacts" "Installers" "Scan" "History" "Quit") || exit "$EXIT_CANCELLED"
+    "Clean" "Purge build artifacts" "Installers" "Analyze disk" "Status" "Scan" "History" "Quit") ||
+    exit "$EXIT_CANCELLED"
   case $choice in
     Clean) run_command clean ;;
     "Purge build artifacts") run_command purge ;;
     Installers) run_command installer ;;
+    "Analyze disk") run_command analyze ;;
+    Status) run_command status ;;
     Scan) run_command scan ;;
     History) run_command history ;;
     *) exit 0 ;;
   esac
+}
+
+# go_binary <name>: a built Go helper, from a checkout (cli/bin) or a package.
+go_binary() {
+  local f
+  for f in "$BASE_DIR/bin/$1" "$BASE_DIR/$1"; do
+    [[ -x $f ]] && {
+      printf '%s\n' "$f"
+      return 0
+    }
+  done
+  die "$EXIT_ERROR" "$1 is not built; run 'mise run build' in the molarchy repo"
+}
+
+# trash-path <path>...: internal. molarchy-analyze deletes through here so the
+# safety checks, whitelist and audit log are the same as everywhere else.
+trash_path() {
+  local path rc=0
+  whitelist_load
+  export MOLARCHY_CMD=analyze
+  for path in "$@"; do
+    safe_trash "$(realpath -sm -- "$path")" || rc=1
+  done
+  return $rc
 }
 
 run_command() {
@@ -121,9 +150,17 @@ run_command() {
       source "$COMMANDS_DIR/$cmd.sh"
       "cmd_$cmd" "$@"
       ;;
+    analyze | status)
+      local bin
+      bin=$(go_binary "molarchy-$cmd")
+      # --json is a global flag, consumed by main; hand it on.
+      [[ ${MOLARCHY_JSON:-0} == 1 ]] && set -- --json "$@"
+      MOLARCHY_SELF=$SELF exec "$bin" "$@"
+      ;;
+    trash-path) trash_path "$@" ;;
     version) echo "molarchy $MOLARCHY_VERSION" ;;
     help) usage ;;
-    uninstall | optimize | analyze | status | completion | update | remove)
+    uninstall | optimize | completion | update | remove)
       die "$EXIT_USAGE" "'$cmd' is planned but not built yet (see the roadmap in README.md)"
       ;;
     *) die "$EXIT_USAGE" "unknown command '$cmd' (see: molarchy --help)" ;;

@@ -13,6 +13,13 @@ jobs:
       - uses: jdx/mise-action@v2
       - run: mise run lint
 
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: go test -race ./...
+
   test:
     runs-on: ubuntu-latest
     container: archlinux:latest
@@ -20,8 +27,10 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm --needed bash coreutils findutils gawk grep sed jq gum \
-            glib2 git util-linux procps-ng pacman-contrib bats
+            glib2 git util-linux procps-ng pacman-contrib bats go
       - uses: actions/checkout@v4
+      - name: Build the Go helpers
+        run: go build -trimpath -o cli/bin/ ./cmd/...
       # Root can read anything, which would defeat the fail-closed whitelist
       # tests, and molarchy is meant to run as a normal user anyway.
       - name: Run tests as an unprivileged user

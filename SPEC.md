@@ -118,6 +118,7 @@ Commands:
   update       update molarchy
   remove       uninstall molarchy
   version      print version
+  trash-path   internal: how analyze deletes (safe_trash + whitelist + oplog)
 ```
 
 ### 5.2 Global flags
@@ -548,7 +549,12 @@ molarchy analyze [path] [--json] [--depth N] [--all-mounts]
   - Keys: `↑↓`/`jk` move, `→`/`l`/`enter` open, `←`/`h`/`backspace` back,
     `/` filter, `space` mark, `d` trash the marked items (confirm), `o` open in
     file manager (`xdg-open`), `r` rescan, `q` quit.
-  - Deletion goes through `gio trash` and is logged to `operations.log`.
+  - Deletion calls `$MOLARCHY_SELF trash-path <path>` (set by `molarchy
+    analyze`), so the Go side never deletes anything itself: the bash safety
+    checks, whitelist and audit log apply unchanged (logged as `cmd: analyze`).
+    Run directly, without `MOLARCHY_SELF`, the binary refuses to delete.
+  - Flags may follow the path (`molarchy analyze ~ --json`), like the rest of
+    the CLI.
 - **`--json`:** `{schema, root, scanStatus: "complete"|"partial"|"unavailable", totalBytes, children:[{name, bytes, isDir, children?}]}`,
   where `children` goes `--depth` deep (default 2). Unreadable dirs make the
   status `partial` and add `errors:[{path, error}]`.
@@ -580,6 +586,15 @@ molarchy status [--json] [--watch] [--interval 2s]
   quits.
 - **Output:** piped stdout or `--json` prints one JSON object. `--watch`
   streams NDJSON every `--interval`. Status is read-only.
+- **JSON shape:** `{schema, generatedAt, host, uptimeSec, health: {score,
+  deductions: [{reason, points}]}, cpu: {percent, perCore, load, tempC},
+  memory: {totalBytes, usedBytes, availableBytes, swapTotalBytes,
+  swapUsedBytes, pressureAvg60}, disks: [{mount, device, fstype, totalBytes,
+  usedBytes}], diskIO: {readBytesPerSec, writeBytesPerSec}, network: [{iface,
+  rxBytesPerSec, txBytesPerSec}], battery, processes: {byCPU, byMemory},
+  failedUnits, reclaimableBytes}`. Values that can't be read are `null`.
+- SMART is not in the score: `smartctl -H` needs root, and status never asks
+  for it. It belongs to `optimize`.
 
 ### 9.9 `history`
 

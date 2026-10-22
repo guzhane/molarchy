@@ -21,8 +21,8 @@ with a native bar widget and panel for [Omarchy](https://omarchy.org).
 
 > [!WARNING]
 > **Early development.** `clean` (15 categories, system ones included), `scan`,
-> `purge`, `installer` and `history` work. `uninstall`, `optimize`, `analyze`,
-> `status` and the Omarchy plugin are still planned. The full spec is in
+> `purge`, `installer`, `analyze`, `status` and `history` work. `uninstall`,
+> `optimize` and the Omarchy plugin are still planned. The full spec is in
 > [SPEC.md](SPEC.md), and the screenshot below is a mock-up.
 
 <p align="center">
@@ -198,8 +198,9 @@ molarchy status --json | jq   # machine-readable health
 ## Development
 
 ```bash
-mise install      # bats, shellcheck, shfmt at pinned versions
-mise run test     # runs against a throwaway $HOME with stubbed tools
+mise install      # go, bats, shellcheck, shfmt at pinned versions
+mise run build    # the Go helpers (analyze, status) into cli/bin
+mise run test     # Go tests, then bats against a throwaway $HOME with stubbed tools
 mise run lint
 ```
 
@@ -208,9 +209,9 @@ mise run lint
 - [x] Design ([DESIGN.md](DESIGN.md))
 - [x] **v0.1:** `clean`, `scan`, `history` with 7 user-level categories, `--dry-run`/`--yes`/`--json`, whitelist, audit log, 70 tests
 - [x] **v0.2:** system categories through a root helper (pacman, orphans, journal, core dumps, temp files, snapshots), app leftovers, flatpak, `purge`, `installer`, Arch CI
-- [ ] **v0.3:** Omarchy plugin: bar widget, panel, background scan
-- [ ] **v0.4:** `analyze` and `status` TUIs
-- [ ] **v0.5:** `uninstall` and `optimize`
+- [x] **v0.3:** `analyze` disk explorer and `status` dashboard (Go)
+- [ ] **v0.4:** `uninstall` and `optimize`
+- [ ] **v0.5:** Omarchy plugin: bar widget, panel, background scan
 - [ ] **v1.0:** AUR package, shell completions, plugins site listing
 
 ## Molarchy vs. Mole

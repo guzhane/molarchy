@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake pacman. Orphans come from $STUB_ORPHANS ("name:KiB ..."), installed
+# packages from $STUB_PACKAGES. Nothing is ever owned by a package.
+source "$(dirname "$0")/_log"
+case $1 in
+  -Qtdq) for o in ${STUB_ORPHANS:-}; do echo "${o%%:*}"; done; [[ -n ${STUB_ORPHANS:-} ]] ;;
+  -Qi)
+    shift; [[ $1 == -- ]] && shift
+    for name in "$@"; do
+      for o in ${STUB_ORPHANS:-}; do
+        [[ ${o%%:*} == "$name" ]] && printf 'Name            : %s\nInstalled Size  : %s.00 KiB\n\n' "$name" "${o#*:}"
+      done
+    done ;;
+  -Qq) printf '%s\n' ${STUB_PACKAGES:-} ;;
+  -Qoq) exit 1 ;;
+  -Rns) exit 0 ;;
+  *) exit 1 ;;
+esac

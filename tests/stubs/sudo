@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Fake sudo: never escalates. `sudo -v` succeeds unless STUB_SUDO_FAIL=1;
+# `sudo -n cmd...` just runs cmd as the test user.
+source "$(dirname "$0")/_log"
+[[ ${STUB_SUDO_FAIL:-0} == 1 ]] && { echo "sudo: a password is required" >&2; exit 1; }
+[[ $1 == -v ]] && exit 0
+[[ $1 == -n ]] && shift
+exec "$@"

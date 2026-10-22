@@ -10,6 +10,7 @@ BYTES=''
 NOTE=''
 REASON=''
 BYTES_FREED=''
+UNSIZED=0 # 1: there is something to clean but its size can't be known (snapshots)
 
 # add_item <path> [label]: measure and record a path if it has any size.
 add_item() {
@@ -76,3 +77,36 @@ glob_paths() {
 }
 
 process_running() { pgrep -u "$EUID" -x "$1" >/dev/null 2>&1; }
+
+# root_run <action> [args...]: run one molarchy-root action through sudo
+# (SPEC §6.4). The caller already ran `sudo -v`, so -n never prompts here.
+# Adds the helper's bytesFreed to BYTES_FREED.
+root_run() {
+  local out line ok bytes error
+  if dry_run; then
+    debug "dry run: would run molarchy-root $*"
+    return 0
+  fi
+  BYTES_FREED=${BYTES_FREED:-0}
+  out=$(sudo -n "$LIB_DIR/molarchy-root" "$@" 2>&1)
+  line=$(grep '^{' <<<"$out" | tail -n1)
+  ok=$(jq -r '.ok // false' <<<"$line" 2>/dev/null)
+  bytes=$(jq -r '.bytesFreed // 0' <<<"$line" 2>/dev/null)
+  error=$(jq -r '.error // empty' <<<"$line" 2>/dev/null)
+  if [[ $ok == true ]]; then
+    BYTES_FREED=$((${BYTES_FREED:-0} + ${bytes:-0}))
+    oplog_write root "$*" "${bytes:-0}" ok
+    return 0
+  fi
+  error=${error:-$(tail -n1 <<<"$out")}
+  oplog_write root "$*" 0 failed "$error"
+  warn "$CATEGORY_LABEL: $error"
+  return 1
+}
+
+# parse_iec_with_space <"12.00 MiB" | "512.00 B"> -> bytes
+parse_iec_with_space() {
+  local v=${1// /}
+  v=${v%B}
+  numfmt --from=iec "${v%i}" 2>/dev/null || echo 0
+}

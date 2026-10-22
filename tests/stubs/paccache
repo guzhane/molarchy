@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Fake paccache. Dry runs report $STUB_PACCACHE ("<candidates> <MiB>") for -k
+# runs and nothing for -u runs. Real runs (-r) delete *.old files from -c dir.
+source "$(dirname "$0")/_log"
+dir='' dry=0 uninstalled=0
+while (($#)); do
+  case $1 in
+    -d) dry=1 ;; -u) uninstalled=1 ;; -c) dir=$2; shift ;;
+  esac
+  shift
+done
+if ((dry)); then
+  if ((uninstalled)) || [[ -z ${STUB_PACCACHE:-} ]]; then
+    echo "==> no candidate packages found for pruning"
+  else
+    read -r n mib <<<"$STUB_PACCACHE"
+    echo "==> finished dry run: $n candidates (disk space saved: $mib.00 MiB)"
+  fi
+  exit 0
+fi
+[[ -n $dir ]] && find "$dir" -name '*.old' -delete
+exit 0

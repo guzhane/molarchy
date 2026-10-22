@@ -10,6 +10,6 @@ run = "bats -r tests"
 [tasks.lint]
 description = "shellcheck and shfmt"
 run = [
-  "shellcheck -s bash cli/molarchy cli/lib/run-category cli/lib/*.sh cli/commands/*.sh cli/categories/*.sh",
+  "shellcheck -s bash cli/molarchy cli/lib/run-category cli/lib/molarchy-root cli/lib/*.sh cli/commands/*.sh cli/categories/*.sh",
   "shfmt -i 2 -ci -d cli tests/helpers.bash",
 ]

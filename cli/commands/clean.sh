@@ -38,6 +38,49 @@ scan_selected() {
   scan_envelope scan "$json"
 }
 
+# review_items <scan-json> <picked-array-name>: for review categories, pick
+# individual items (SPEC §9.1 step 5). --yes takes them all. A category left
+# with no items is dropped from the picked list.
+review_items() {
+  local scan=$1 id display chosen paths
+  local -n ids=$2
+  local keep=()
+  for id in "${ids[@]}"; do
+    if ! jq -e --arg id "$id" '.categories[] | select(.id == $id) | .review' <<<"$scan" >/dev/null ||
+      [[ ${ASSUME_YES:-0} == 1 ]] || ! interactive; then
+      keep+=("$id")
+      continue
+    fi
+    # "<display>\x1f<path>" per item; display is what the checklist shows.
+    mapfile -t display < <(jq -r --arg id "$id" --arg home "$HOME" '
+      def human: if . >= 1073741824 then "\(. / 1073741824 * 10 | floor / 10) GiB"
+        elif . >= 1048576 then "\(. / 1048576 * 10 | floor / 10) MiB"
+        else "\(. / 1024 | floor) KiB" end;
+      .categories[] | select(.id == $id) | .items[]
+      | "\(.label // (.path | sub("^" + $home; "~")))  (\(.bytes | human))\u001f\(.path)"' <<<"$scan")
+    local labels=() ticked='' line
+    for line in "${display[@]}"; do labels+=("${line%%$'\x1f'*}"); done
+    if jq -e --arg id "$id" '.categories[] | select(.id == $id) | .reviewSelected' <<<"$scan" >/dev/null; then
+      ticked=$(
+        IFS=,
+        echo "${labels[*]}"
+      )
+    fi
+    chosen=$(gum choose --no-limit --header "$(jq -r --arg id "$id" '.categories[] | select(.id == $id) | .label' <<<"$scan"): which ones?" \
+      --selected="$ticked" "${labels[@]}") || exit "$EXIT_CANCELLED"
+    paths=''
+    for line in "${display[@]}"; do
+      grep -qxF -- "${line%%$'\x1f'*}" <<<"$chosen" && paths+=${line#*$'\x1f'}$'\n'
+    done
+    if [[ -n $paths ]]; then
+      # shellcheck disable=SC2004 # associative, declared in lib/scan.sh
+      SELECTION[$id]=$paths
+      keep+=("$id")
+    fi
+  done
+  ids=("${keep[@]}")
+}
+
 background_rescan() {
   [[ ${MOLARCHY_NO_RESCAN:-0} == 1 ]] && return 0
   dry_run && return 0
@@ -134,9 +177,21 @@ cmd_clean() {
     return 0
   }
 
-  if jq -e --args '[.categories[] | select(.id as $i | $ARGS.positional | index($i)) | .needsRoot] | any' \
-    "${picked[@]}" <<<"$scan" >/dev/null; then
-    sudo -v || die "$EXIT_NO_ROOT" "root is needed for the selected system categories"
+  review_items "$scan" picked
+
+  local -a rooted
+  mapfile -t rooted < <(jq -r --args '.categories[] | select(.needsRoot and (.id as $i | $ARGS.positional | index($i))) | .id' \
+    "${picked[@]}" <<<"$scan")
+  if ((${#rooted[@]})) && ! dry_run; then
+    if [[ ${MOLARCHY_JSON:-0} != 1 ]]; then
+      say ""
+      say "${C_DIM}System categories need root: ${rooted[*]}${C_RESET}"
+    fi
+    if ! sudo -v; then
+      warn "no root: skipping ${rooted[*]}"
+      mapfile -t picked < <(printf '%s\n' "${picked[@]}" | grep -vxF -f <(printf '%s\n' "${rooted[@]}"))
+      ((${#picked[@]})) || exit "$EXIT_NO_ROOT"
+    fi
   fi
 
   say ""

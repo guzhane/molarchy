@@ -7,12 +7,23 @@ STUBS_DIR=$REPO_DIR/tests/stubs
 setup_env() {
   export HOME=$BATS_TEST_TMPDIR/home
   mkdir -p "$HOME"
+  # A real home has these; without them, molarchy creating its own state dir
+  # would show up as a change in tree snapshots.
+  mkdir -p "$HOME/.cache" "$HOME/.local/state"
   export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
   export XDG_DATA_HOME=$HOME/.local/share XDG_STATE_HOME=$HOME/.local/state
   export PATH=$STUBS_DIR:/usr/bin:/bin
   export STUB_LOG=$BATS_TEST_TMPDIR/calls.log
   export MOLARCHY_NO_RESCAN=1 NO_COLOR=1
-  unset STUB_RUNNING STUB_DOCKER MOLARCHY_EXCLUDE_CATEGORIES
+  unset STUB_RUNNING STUB_DOCKER STUB_ORPHANS STUB_PACKAGES STUB_PACCACHE STUB_JOURNAL \
+    STUB_SNAPSHOTS STUB_SUDO_FAIL MOLARCHY_EXCLUDE_CATEGORIES
+
+  # System locations live in the test dir too; absent until a test creates them.
+  SYS=$BATS_TEST_TMPDIR/sys
+  mkdir -p "$SYS"
+  export MOLARCHY_COREDUMP_DIR=$SYS/coredump MOLARCHY_VARTMP_DIR=$SYS/vartmp
+  export MOLARCHY_PACMAN_CACHE_DIR=$SYS/pkg MOLARCHY_SNAPPER_CONF=$SYS/snapper.conf
+  export MOLARCHY_SNAPPER_CONFIG_DIR=$SYS/snapper-configs
 
   # Never let a test anywhere near a real home directory.
   if [[ $HOME != "$BATS_TEST_TMPDIR"/* || ! -d $HOME ]]; then

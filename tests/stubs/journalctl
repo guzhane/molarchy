@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fake journalctl: usage is $STUB_JOURNAL (default 100M) until a vacuum runs,
+# after which it reports the vacuum size.
+source "$(dirname "$0")/_log"
+state=${BATS_TEST_TMPDIR:-/tmp}/journal.vacuumed
+for a in "$@"; do
+  case $a in
+    --disk-usage)
+      size=${STUB_JOURNAL:-100M}
+      [[ -e $state ]] && size=$(<"$state")
+      echo "Archived and active journals take up $size in the file system." ;;
+    --vacuum-size=*) echo "${a#*=}" >"$state" ;;
+  esac
+done
+exit 0

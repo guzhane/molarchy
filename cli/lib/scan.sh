@@ -4,6 +4,9 @@
 CATEGORY_TIMEOUT=${MOLARCHY_CATEGORY_TIMEOUT:-30}
 RUNNER=$LIB_DIR/run-category
 
+# id -> newline-separated item paths picked in a review (clean only).
+declare -gA SELECTION=()
+
 category_files() {
   local f
   for f in "$CATEGORIES_DIR"/*.sh; do
@@ -53,7 +56,11 @@ run_categories() {
       timeout "$CATEGORY_TIMEOUT" "$RUNNER" scan "$CATEGORIES_DIR/$id.sh" >"$tmp/$id.json" 2>"$tmp/$id.err" &
       echo $! >"$tmp/$id.pid"
     else
-      "$RUNNER" clean "$CATEGORIES_DIR/$id.sh" >"$tmp/$id.json" 2>"$tmp/$id.err"
+      if [[ -n ${SELECTION[$id]+x} ]]; then
+        MOLARCHY_SELECTION=${SELECTION[$id]} "$RUNNER" clean "$CATEGORIES_DIR/$id.sh" >"$tmp/$id.json" 2>"$tmp/$id.err"
+      else
+        "$RUNNER" clean "$CATEGORIES_DIR/$id.sh" >"$tmp/$id.json" 2>"$tmp/$id.err"
+      fi
       echo $? >"$tmp/$id.rc"
       progress_line "$tmp/$id.json"
     fi
@@ -87,8 +94,8 @@ run_categories() {
 # stdout of run_categories is the JSON result.
 progress_line() {
   [[ ${MOLARCHY_JSON:-0} == 1 ]] && return 0
-  jq -r '[.label, (.bytesFreed // 0), (.result // .status), (.reason // "")] | @tsv' "$1" 2>/dev/null |
-    while IFS=$'\t' read -r label freed result reason; do
+  jq -r '[.label, (.bytesFreed // 0), (.result // .status), (.reason // "")] | map(tostring) | join("\u001f")' "$1" 2>/dev/null |
+    while IFS=$'\x1f' read -r label freed result reason; do
       if [[ $result == cleaned ]]; then
         say "  ${C_GREEN}✓${C_RESET} $(printf '%-26s' "$label") $(printf '%10s' "$(human "$freed")")" >&2
       else
@@ -132,18 +139,24 @@ render_table() {
     rows=$(jq -r --arg g "$group" --argjson v "$verbose" '
       .categories[] | select(.group == $g)
       | select(.status == "ok" or $v == 1)
-      | [.label, .status, .bytes, (.note // ""), (.reason // "")] | @tsv' <<<"$json")
+      | [.label, .status, .bytes, (.note // ""), (.reason // ""), (if .sized == false then "no" else "yes" end)]
+      | map(tostring) | join("\u001f")' <<<"$json")
     [[ -n $rows ]] || continue
     say ""
     say "  ${C_BLUE}${C_BOLD}${title}${C_RESET}"
-    while IFS=$'\t' read -r label status bytes note reason; do
+    # \x1f, not tab: read merges runs of whitespace delimiters, so an empty
+    # column would shift every field after it.
+    while IFS=$'\x1f' read -r label status bytes note reason sized; do
       if [[ $status == ok ]]; then
-        say "  $(printf '%-26s' "$label") $(printf '%10s' "$(human "$bytes")")   ${C_DIM}${note}${C_RESET}"
+        local size
+        size=$(human "$bytes")
+        [[ $sized == yes ]] || size='?'
+        say "  $(printf '%-26s' "$label") $(printf '%11s' "$size")   ${C_DIM}${note}${C_RESET}"
       else
-        say "  ${C_DIM}$(printf '%-26s' "$label") $(printf '%10s' "$status")   ${reason}${C_RESET}"
+        say "  ${C_DIM}$(printf '%-26s' "$label") $(printf '%11s' "$status")   ${reason}${C_RESET}"
       fi
     done <<<"$rows"
   done
   say ""
-  say "  ${C_BOLD}$(printf '%-26s' Reclaimable) ${C_GREEN}$(printf '%10s' "$(human "$(jq .totalBytes <<<"$json")")")${C_RESET}"
+  say "  ${C_BOLD}$(printf '%-26s' Reclaimable) ${C_GREEN}$(printf '%11s' "$(human "$(jq .totalBytes <<<"$json")")")${C_RESET}"
 }

@@ -25,6 +25,8 @@ source "$LIB_DIR/config.sh"
 source "$LIB_DIR/whitelist.sh"
 # shellcheck source=lib/oplog.sh
 source "$LIB_DIR/oplog.sh"
+# shellcheck source=lib/safety.sh
+source "$LIB_DIR/safety.sh"
 # shellcheck source=lib/scan.sh
 source "$LIB_DIR/scan.sh"
 
@@ -37,6 +39,8 @@ Usage: molarchy [global flags] <command> [flags]
 Commands:
   clean        scan categories, then pick what to clean
   scan         scan only and refresh the cached result
+  purge        remove build artifacts from idle projects
+  installer    remove leftover installers from Downloads
   history      show what molarchy has deleted
   version      print the version
 
@@ -76,11 +80,31 @@ new_run_id() {
   fi
 }
 
+# menu_header: "molarchy · 8.6 GiB reclaimable · scanned 3h ago" from scan.json.
+menu_header() {
+  local header="molarchy" total at age
+  if [[ -r $SCAN_FILE ]] && read -r total at < <(jq -r '"\(.totalBytes) \(.generatedAt)"' "$SCAN_FILE" 2>/dev/null); then
+    age=$((($(date +%s) - $(date -d "$at" +%s 2>/dev/null || date +%s)) / 60))
+    if ((age < 60)); then
+      age="${age}m"
+    elif ((age < 2880)); then
+      age="$((age / 60))h"
+    else
+      age="$((age / 1440))d"
+    fi
+    header+=" · $(human "$total") reclaimable · scanned $age ago"
+  fi
+  printf '%s\n' "$header"
+}
+
 menu() {
   local choice
-  choice=$(gum choose --header "molarchy" "Clean" "Scan" "History" "Quit") || exit "$EXIT_CANCELLED"
+  choice=$(gum choose --header "$(menu_header)" \
+    "Clean" "Purge build artifacts" "Installers" "Scan" "History" "Quit") || exit "$EXIT_CANCELLED"
   case $choice in
     Clean) run_command clean ;;
+    "Purge build artifacts") run_command purge ;;
+    Installers) run_command installer ;;
     Scan) run_command scan ;;
     History) run_command history ;;
     *) exit 0 ;;
@@ -91,7 +115,7 @@ run_command() {
   local cmd=$1
   shift
   case $cmd in
-    clean | scan | history)
+    clean | scan | history | purge | installer)
       export MOLARCHY_CMD=$cmd
       # shellcheck disable=SC1090
       source "$COMMANDS_DIR/$cmd.sh"
@@ -99,7 +123,7 @@ run_command() {
       ;;
     version) echo "molarchy $MOLARCHY_VERSION" ;;
     help) usage ;;
-    purge | installer | uninstall | optimize | analyze | status | completion | update | remove)
+    uninstall | optimize | analyze | status | completion | update | remove)
       die "$EXIT_USAGE" "'$cmd' is planned but not built yet (see the roadmap in README.md)"
       ;;
     *) die "$EXIT_USAGE" "unknown command '$cmd' (see: molarchy --help)" ;;

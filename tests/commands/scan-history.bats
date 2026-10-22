@@ -13,7 +13,8 @@ setup() {
   molarchy scan --quiet
   f=$XDG_CACHE_HOME/molarchy/scan.json
   [ "$(stat -c %a "$f")" = 600 ]
-  jq -e '.schema == 1 and .mode == "scan" and (.categories | length) == 7' "$f"
+  n=$(ls "$REPO_DIR"/cli/categories/*.sh | wc -l)
+  jq -e --argjson n "$n" '.schema == 1 and .mode == "scan" and (.categories | length) == $n' "$f"
   [ "$(tree)" = "$before" ]
   [ -z "$(find "$XDG_CACHE_HOME/molarchy" -name 'scan.json.*')" ]
 }
@@ -62,7 +63,7 @@ EOF
 }
 
 @test "planned commands say so instead of failing obscurely" {
-  run molarchy purge
+  run molarchy optimize
   [ "$status" -eq 2 ]
   [[ $output == *"planned but not built yet"* ]]
 }

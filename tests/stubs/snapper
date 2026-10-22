@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fake snapper: one config "root"; snapshots from $STUB_SNAPSHOTS as
+# "number,default,active,cleanup" rows separated by spaces.
+source "$(dirname "$0")/_log"
+case "$*" in
+  "--csvout list-configs") printf 'config,subvolume\nroot,/\n' ;;
+  "-c root --csvout list"*) echo "number,default,active,cleanup"; printf '%s\n' ${STUB_SNAPSHOTS:-} ;;
+  "-c root delete"*) exit 0 ;;
+  *) exit 1 ;;
+esac

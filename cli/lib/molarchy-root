@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# molarchy-root: the only code molarchy runs as root (SPEC §6.4).
+#
+#   molarchy-root pacman-prune <keep> <uninstalled_keep>
+#   molarchy-root orphans-remove <pkg>...
+#   molarchy-root journal-vacuum <size>
+#   molarchy-root coredumps-clear
+#   molarchy-root tmp-clear <age_days>
+#   molarchy-root snapshots-prune <config> <keep>
+#
+# It takes an action and validated numbers or names, never a path, and reads
+# nothing from the user's config or whitelist. It prints one JSON line:
+# {"action","ok","bytesFreed","error",...}.
+
+set -uo pipefail
+export LC_ALL=C
+
+# As root, trust nothing from the caller's environment. The *_DIR overrides
+# exist only so the test suite can run this unprivileged.
+if ((EUID == 0)); then
+  export PATH=/usr/bin:/bin
+  unset MOLARCHY_COREDUMP_DIR MOLARCHY_VARTMP_DIR MOLARCHY_PACMAN_CACHE_DIR
+fi
+COREDUMP_DIR=${MOLARCHY_COREDUMP_DIR:-/var/lib/systemd/coredump}
+VARTMP_DIR=${MOLARCHY_VARTMP_DIR:-/var/tmp}
+
+ACTION=${1:-}
+shift || true
+
+result() { # result <ok> <bytes> [error] [extra-json]
+  jq -nc --arg action "$ACTION" --argjson ok "$1" --argjson bytes "$2" \
+    --arg error "${3:-}" --argjson extra "${4:-null}" \
+    '{action: $action, ok: $ok, bytesFreed: $bytes, error: (if $error == "" then null else $error end)}
+     + ($extra // {})'
+}
+
+fail() {
+  result false 0 "$1"
+  exit 1
+}
+
+need_int() { [[ $1 =~ ^[0-9]+$ ]] || fail "not a number: $1"; }
+
+dir_bytes() { du -s -B1 -x -- "$@" 2>/dev/null | awk '{ s += $1 } END { printf "%d\n", s }'; }
+
+# journal_bytes: "Archived and active journals take up 203.5M in the file system."
+journal_bytes() {
+  journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGTP]?B?' | head -n1 |
+    sed 's/B$//' | numfmt --from=iec 2>/dev/null || echo 0
+}
+
+freed() { (($1 > $2)) && echo $(($1 - $2)) || echo 0; }
+
+case $ACTION in
+  pacman-prune)
+    (($# == 2)) || fail "usage: pacman-prune <keep> <uninstalled_keep>"
+    need_int "$1"
+    need_int "$2"
+    cache=${MOLARCHY_PACMAN_CACHE_DIR:-$(pacman-conf CacheDir | head -n1)}
+    cache=${cache%/}
+    [[ $cache == /* && -d $cache ]] || fail "no pacman cache directory"
+    before=$(dir_bytes "$cache")
+    paccache -rq -c "$cache" -k "$1" || fail "paccache -k$1 failed"
+    paccache -rq -c "$cache" -u -k "$2" || fail "paccache -uk$2 failed"
+    result true "$(freed "$before" "$(dir_bytes "$cache")")"
+    ;;
+
+  orphans-remove)
+    (($# >= 1)) || fail "usage: orphans-remove <pkg>..."
+    mapfile -t orphans < <(pacman -Qtdq 2>/dev/null)
+    for pkg in "$@"; do
+      [[ $pkg =~ ^[a-zA-Z0-9@._+-]+$ ]] || fail "invalid package name: $pkg"
+      printf '%s\n' "${orphans[@]}" | grep -qxF -- "$pkg" || fail "$pkg is not an orphan"
+    done
+    bytes=$(pacman -Qi -- "$@" | awk -F': ' '/^Installed Size/ { print $2 }' |
+      sed 's/ //; s/i\?B$//' | numfmt --from=iec | awk '{ s += $1 } END { printf "%d\n", s }')
+    pacman -Rns --noconfirm -- "$@" >&2 || fail "pacman -Rns failed"
+    result true "${bytes:-0}"
+    ;;
+
+  journal-vacuum)
+    (($# == 1)) || fail "usage: journal-vacuum <size>"
+    [[ $1 =~ ^[0-9]+[KMGT]$ ]] || fail "invalid size: $1"
+    before=$(journal_bytes)
+    journalctl -q --vacuum-size="$1" >&2 || fail "journalctl --vacuum-size failed"
+    result true "$(freed "$before" "$(journal_bytes)")"
+    ;;
+
+  coredumps-clear)
+    (($# == 0)) || fail "usage: coredumps-clear"
+    [[ -d $COREDUMP_DIR ]] || {
+      result true 0
+      exit 0
+    }
+    before=$(dir_bytes "$COREDUMP_DIR")
+    find "$COREDUMP_DIR" -xdev -mindepth 1 -maxdepth 1 -type f -name 'core.*' -delete ||
+      fail "could not delete core dumps"
+    result true "$(freed "$before" "$(dir_bytes "$COREDUMP_DIR")")"
+    ;;
+
+  tmp-clear)
+    (($# == 1)) || fail "usage: tmp-clear <age_days>"
+    need_int "$1"
+    (($1 >= 1)) || fail "age must be at least 1 day"
+    # Regular files untouched for N days; service-private dirs are skipped.
+    old=(find "$VARTMP_DIR" -xdev -mindepth 1 -name 'systemd-private-*' -prune
+      -o -type f -atime +"$1" -mtime +"$1")
+    bytes=$("${old[@]}" -printf '%b\n' 2>/dev/null | awk '{ s += $1 * 512 } END { printf "%d\n", s }')
+    # Not -delete: it implies -depth, which disables the -prune above.
+    "${old[@]}" -exec unlink -- {} \; 2>/dev/null || true
+    result true "${bytes:-0}"
+    ;;
+
+  snapshots-prune)
+    (($# == 2)) || fail "usage: snapshots-prune <config> <keep>"
+    [[ $1 =~ ^[A-Za-z0-9_-]+$ ]] || fail "invalid snapper config: $1"
+    need_int "$2"
+    (($2 >= 1)) || fail "keep must be at least 1"
+    snapper --csvout list-configs | cut -d, -f1 | tail -n +2 | grep -qxF -- "$1" ||
+      fail "no snapper config named $1"
+    # number snapshots, oldest first, never #0, the default or the active one.
+    mapfile -t numbers < <(snapper -c "$1" --csvout list --columns number,default,active,cleanup |
+      tail -n +2 | awk -F, '$1 != 0 && $2 != "yes" && $3 != "yes" && $4 == "number" { print $1 }' | sort -n)
+    count=${#numbers[@]}
+    if ((count <= $2)); then
+      result true 0 "" '{"deleted":0}'
+      exit 0
+    fi
+    doomed=("${numbers[@]:0:count-$2}")
+    snapper -c "$1" delete "${doomed[@]}" >&2 || fail "snapper delete failed"
+    # btrfs frees snapshot space asynchronously, so there is no honest number yet.
+    result true 0 "" "{\"deleted\":${#doomed[@]}}"
+    ;;
+
+  *) fail "unknown action: ${ACTION:-none}" ;;
+esac

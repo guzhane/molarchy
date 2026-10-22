@@ -15,6 +15,8 @@ shopt -s nullglob
 LIB_DIR=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 # shellcheck source=core.sh
 source "$LIB_DIR/core.sh"
+# shellcheck source=config.sh
+source "$LIB_DIR/config.sh"
 # shellcheck source=whitelist.sh
 source "$LIB_DIR/whitelist.sh"
 # shellcheck source=oplog.sh
@@ -29,6 +31,8 @@ op=$1 file=$2
 CATEGORY_ROOT=0
 CATEGORY_DEFAULT_SELECTED=1
 CATEGORY_ORDER=500
+CATEGORY_REVIEW=0          # 1: pick individual items before cleaning
+CATEGORY_REVIEW_SELECTED=1 # items ticked by default in that review
 # shellcheck disable=SC1090
 source "$file"
 export CATEGORY_ID
@@ -43,10 +47,22 @@ if [[ $op != meta ]]; then
     status=error
     REASON=${REASON:-scan failed}
   else
+    # A review narrows the items to the ones the user picked.
+    if [[ $op == clean && -n ${MOLARCHY_SELECTION+x} ]]; then
+      kept=()
+      for item in "${ITEMS[@]}"; do
+        rest=${item#*$'\t'}
+        grep -qxF -- "${rest%%$'\t'*}" <<<"$MOLARCHY_SELECTION" && kept+=("$item")
+      done
+      ITEMS=("${kept[@]}")
+      BYTES=''
+    fi
     if [[ -z $BYTES ]]; then
       BYTES=$(printf '%s\n' "${ITEMS[@]}" | cut -f1 | sum)
     fi
-    ((BYTES > 0)) || status=empty
+    if ((BYTES <= 0)) && ! ((UNSIZED == 1 && ${#ITEMS[@]} > 0)); then
+      status=empty
+    fi
   fi
 fi
 
@@ -70,12 +86,15 @@ printf '%s\n' "${ITEMS[@]}" | jq -R -s -c \
   --arg status "$status" --argjson bytes "${BYTES:-0}" --arg note "$NOTE" \
   --argjson root "$CATEGORY_ROOT" --argjson selected "$CATEGORY_DEFAULT_SELECTED" \
   --argjson order "$CATEGORY_ORDER" --arg reason "$REASON" \
+  --argjson review "$CATEGORY_REVIEW" --argjson reviewSelected "$CATEGORY_REVIEW_SELECTED" \
+  --argjson unsized "$UNSIZED" \
   --arg result "$result" --argjson freed "${BYTES_FREED:-0}" '
   {
     id: $id, label: $label, group: $group, order: $order, status: $status,
     bytes: (if $status == "ok" then $bytes else 0 end),
     note: (if $note == "" then null else $note end),
     needsRoot: ($root == 1), defaultSelected: ($selected == 1),
+    review: ($review == 1), reviewSelected: ($reviewSelected == 1), sized: ($unsized == 0),
     reason: (if $reason == "" then null else $reason end),
     items: (split("\n") | map(select(length > 0) | split("\t")
       | {bytes: (.[0] | tonumber), path: .[1], label: (if (.[2] // "") == "" then null else .[2] end)}))

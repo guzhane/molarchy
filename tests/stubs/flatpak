@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fake flatpak: one app on org.gnome.Platform; Platform, its GL extension and
+# an unused KDE runtime installed, until `uninstall --unused` removes the
+# latter. Sizes are in flatpak's "1.2 GB" style.
+source "$(dirname "$0")/_log"
+state=${BATS_TEST_TMPDIR:-/tmp}/flatpak.pruned
+case "$*" in
+  "list --app --columns=runtime") echo "org.gnome.Platform/x86_64/47" ;;
+  "list --runtime --columns=ref,size")
+    printf 'org.gnome.Platform/x86_64/47\t1.2 GB\n'
+    printf 'org.gnome.Platform.GL.default/x86_64/24.08\t150.0 MB\n'
+    [[ -e $state ]] || printf 'org.kde.Platform/x86_64/6.7\t900.0 MB\n' ;;
+  "uninstall --unused -y --noninteractive") touch "$state" ;;
+  *) exit 1 ;;
+esac

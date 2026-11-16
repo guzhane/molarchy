@@ -8,10 +8,34 @@ source "$(dirname "$0")/_log"
 case "$1 $2" in
   "info "*) echo "Server Version: 99" ;;
   "system df")
+    # After a "silent" builder prune the cache has shrunk from 300MB to 50MB.
+    [[ ! -e $BATS_TEST_TMPDIR/docker-pruned ]] || {
+      printf 'Images\t1.5GB (40%%)\nContainers\t12kB (100%%)\nLocal Volumes\t9GB (90%%)\nBuild Cache\t50MB\n'
+      exit 0
+    }
     printf 'Images\t1.5GB (40%%)\nContainers\t12kB (100%%)\nLocal Volumes\t9GB (90%%)\nBuild Cache\t300MB\n'
     ;;
-  "container prune") echo "Total reclaimed space: 12kB" ;;
+  "volume ls") printf '%s\n' ${STUB_DOCKER_VOLUMES:-} ;;
+  # One dangling image; the other 0.5GB "reclaimable" is tagged and stays.
+  "images --filter") echo "1GB" ;;
+  "ps -aq") printf 'aaa111\nbbb222\nccc333\n' ;;
+  "ps -a")
+    printf 'aaa111\tweb-1\t12kB (virtual 99MB)\nbbb222\tdb-1\t3MB (virtual 381MB)\nccc333\trelay-1\t0B (virtual 5MB)\n'
+    ;;
+  "container rm") [[ $3 != "${STUB_DOCKER_RM_FAIL:-}" ]] || {
+    echo "Error response from daemon: container is running" >&2
+    exit 1
+  } ;;
   "image prune") echo "Total reclaimed space: 1GB" ;;
-  "builder prune") echo "Total reclaimed space: 300MB" ;;
+  "builder prune")
+    # docker 29 hands this to buildx, which prints a table closed by "Total:".
+    if [[ ${STUB_DOCKER_BUILDX:-0} == 1 ]]; then
+      printf 'ID\tRECLAIMABLE\tSIZE\tLAST ACCESSED\nabc123\ttrue\t300MB\t5 days ago\nTotal:\t300MB\n'
+    elif [[ ${STUB_DOCKER_BUILDX:-0} == silent ]]; then
+      touch "$BATS_TEST_TMPDIR/docker-pruned"
+    else
+      echo "Total reclaimed space: 300MB"
+    fi
+    ;;
   *) exit 1 ;;
 esac

@@ -44,6 +44,21 @@ artifacts() { purge_json | jq -r --arg p "$P/" '[.projects[].artifacts[].path | 
   [ "$(jq -r --arg p "$P/rusty" '.projects[] | select(.path == $p) | .artifacts[0].selected' <<<"$out")" = true ]
 }
 
+@test "one line per project, idle projects first, then active ones" {
+  # fresh is made the biggest: it must still come after the idle projects.
+  mkfile "$P/fresh/node_modules/big.bin" 512
+  touch "$P/fresh/package.json"
+  [ "$(purge_json | jq -r --arg p "$P/" '[.projects[].path | sub("^" + $p; "")] | join(",")')" = "rusty,old-app,fresh" ]
+
+  run --separate-stderr molarchy purge --dry-run
+  rows=$(grep -E '~/Projects/' <<<"$output")
+  [ "$(wc -l <<<"$rows")" -eq 3 ]
+  [[ $(sed -n 1p <<<"$rows") == *"~/Projects/rusty  (target)" ]]
+  [[ $(sed -n 2p <<<"$rows") == *"~/Projects/old-app  (2 folders: node_modules, dist)" ]]
+  [[ $(sed -n 3p <<<"$rows") == *"~/Projects/fresh  (node_modules)" ]]
+  [[ $output == *"in 3 projects (4 folders)"*"in 2 idle for 7+ days"* ]]
+}
+
 @test "--yes purges idle projects only" {
   molarchy purge --yes >/dev/null
   [ ! -e "$P/old-app/node_modules" ]
@@ -65,6 +80,21 @@ artifacts() { purge_json | jq -r --arg p "$P/" '[.projects[].artifacts[].path | 
   mkdir -p "$P/rusty/target/vendored/.git"
   find "$P" -exec touch -d '30 days ago' {} +
   [ "$(artifacts)" = "fresh/node_modules,old-app/node_modules" ]
+}
+
+@test "in a git repo, build and dist count only when git ignores them" {
+  mkfile "$P/site/package.json" 1
+  mkfile "$P/site/build/deploy.sh" 4
+  mkfile "$P/site/dist/bundle.js" 4
+  mkfile "$P/site/node_modules/x" 4
+  git -C "$P/site" init -q
+  printf 'dist/\n' >"$P/site/.gitignore"
+  find "$P/site" -exec touch -d '30 days ago' {} +
+  # build/ is untracked and not ignored: somebody's work. node_modules is
+  # never ambiguous.
+  [[ ",$(artifacts)," == *",site/dist,"* ]]
+  [[ ",$(artifacts)," == *",site/node_modules,"* ]]
+  [[ ",$(artifacts)," != *",site/build,"* ]]
 }
 
 @test "a monorepo is one project, judged by its last commit" {

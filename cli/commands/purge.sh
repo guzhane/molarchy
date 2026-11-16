@@ -14,9 +14,12 @@ purge_usage() {
 Usage: molarchy purge [paths...] [-n] [-y] [--json] [--days N] [--all]
        molarchy purge --paths
 
-Finds build artifacts (node_modules, target, .venv, dist, ...) in your projects.
-Projects active in the last N days (purge_idle_days, default 7) are listed but
-not ticked. --yes purges the idle ones; --all includes active projects too.
+Finds build artifacts (node_modules, target, .venv, dist, ...) in your projects
+and lists them one line per project (the git repository, so a monorepo is one
+line), idle projects first.
+Inside a git repository, build, dist, target and venv folders count only when
+git ignores them. Projects active in the last N days (purge_idle_days, default
+7) are listed but not ticked. --yes purges the idle ones; --all includes active projects too.
 --paths edits the folders to scan (default: ~/Projects ~/GitHub ~/dev ~/Work
 ~/code ~/src).
 EOF
@@ -68,6 +71,18 @@ artifact_protected() {
     echo "contains git-tracked files"
     return 0
   fi
+  # build, dist, target and venv are ordinary folder names too. In a git
+  # repository an untracked one that isn't ignored is work not yet committed,
+  # not build output.
+  case $name in
+    build | dist | target | .venv | venv)
+      if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
+        ! git -C "$dir" check-ignore -q -- "$name" 2>/dev/null; then
+        echo "not ignored by git"
+        return 0
+      fi
+      ;;
+  esac
   if [[ -n $(find "$path" -mindepth 1 -maxdepth 3 -name .git -print -quit 2>/dev/null) ]]; then
     echo "contains a nested git repository"
     return 0
@@ -179,11 +194,14 @@ cmd_purge() {
   done
   [[ -t 2 && ${MOLARCHY_JSON:-0} != 1 ]] && printf '\r\e[2K' >&2
 
+  # Idle projects first, since those are the ones on offer; biggest first
+  # within each half.
   local report
   report=$(jq -sc '{schema: 1, mode: "purge",
     totalBytes: (map(.bytes) | add // 0),
     projects: (group_by(.project) | map({path: .[0].project, idleDays: .[0].idleDays,
-      artifacts: map({path, kind, bytes, selected})}) | sort_by(-(.artifacts | map(.bytes) | add)))}' <<<"$records")
+      artifacts: (map({path, kind, bytes, selected}) | sort_by(-.bytes))})
+      | sort_by([(any(.artifacts[]; .selected) | not), -(.artifacts | map(.bytes) | add)]))}' <<<"$records")
 
   if [[ $(jq '.projects | length' <<<"$report") == 0 ]]; then
     say "No build artifacts found."
@@ -191,25 +209,47 @@ cmd_purge() {
     return 0
   fi
 
-  # "<size>  <idle>  <path>" per artifact, biggest projects first.
-  local -a lines=() paths=() ticked=()
-  mapfile -t lines < <(jq -r --arg home "$HOME" '.projects[] | .idleDays as $d | .artifacts[]
-    | [.bytes, $d, (.path | sub("^" + $home; "~")), .path, .selected] | map(tostring) | join("\u001f")' <<<"$report")
-  local display=() line b d shown full sel
+  # One line per project, "<size>  <idle>  <path>  <what>": a monorepo with
+  # forty node_modules is one decision, not forty.
+  local -a lines=() projects=() ticked=() display=()
+  mapfile -t lines < <(jq -r --arg home "$HOME" '.projects[]
+    | [(.artifacts | map(.bytes) | add), .idleDays, (.path | sub("^" + $home; "~")), .path,
+       any(.artifacts[]; .selected), (.artifacts | length),
+       (.artifacts | group_by(.kind) | sort_by(-(map(.bytes) | add)) | map(.[0].kind) | .[:3] | join(", "))
+         + (if (.artifacts | map(.kind) | unique | length) > 3 then ", …" else "" end)]
+    | map(tostring) | join("\u001f")' <<<"$report")
+  local line b d shown full sel count kinds artifacts=0 idle_bytes=0
   for line in "${lines[@]}"; do
-    IFS=$'\x1f' read -r b d shown full sel <<<"$line"
-    line="$(printf '%10s  %4sd  %s' "$(human "$b")" "$d" "$shown")"
+    IFS=$'\x1f' read -r b d shown full sel count kinds <<<"$line"
+    artifacts=$((artifacts + count))
+    if ((count > 1)); then kinds="$count folders: $kinds"; fi
+    line="$(printf '%10s  %4sd  %s  (%s)' "$(human "$b")" "$d" "$shown" "$kinds")"
     display+=("$line")
-    paths+=("$full")
-    [[ $sel == true ]] && ticked+=("$line")
+    projects+=("$full")
+    if [[ $sel == true ]]; then
+      ticked+=("$line")
+      idle_bytes=$((idle_bytes + b))
+    fi
   done
 
   if [[ ${MOLARCHY_JSON:-0} != 1 ]]; then
+    local i shown_active=0
     say ""
-    say "  ${C_BLUE}${C_BOLD}$(printf '%10s  %5s  %s' Size Idle Artifact)${C_RESET}"
-    printf '  %s\n' "${display[@]}"
+    say "  ${C_BLUE}${C_BOLD}$(printf '%10s  %5s  %s' Size Idle Project)${C_RESET}"
+    for i in "${!display[@]}"; do
+      if ((i < ${#ticked[@]})); then
+        say "  ${display[$i]}"
+      else
+        # The rest were worked on lately: listed, never ticked unless --all.
+        if ((shown_active == 0 && ${#ticked[@]} > 0)); then
+          say "  ${C_DIM}active in the last $days days${C_RESET}"
+        fi
+        shown_active=1
+        say "  ${C_DIM}${display[$i]}${C_RESET}"
+      fi
+    done
     say ""
-    say "  ${C_BOLD}$(human "$(jq .totalBytes <<<"$report")")${C_RESET} in ${#display[@]} artifacts; ${#ticked[@]} idle for ${days}+ days"
+    say "  ${C_BOLD}$(human "$(jq .totalBytes <<<"$report")")${C_RESET} in ${#display[@]} projects ($artifacts folders); ${C_BOLD}$(human "$idle_bytes")${C_RESET} in ${#ticked[@]} idle for ${days}+ days"
   fi
 
   if dry_run || { ! interactive && [[ ${ASSUME_YES:-0} != 1 ]]; }; then
@@ -224,24 +264,22 @@ cmd_purge() {
   else
     local picked
     say ""
-    picked=$(gum choose --no-limit --header "Purge which? (idle ${days}+ days are ticked)" \
-      --selected="$(
-        IFS=,
-        echo "${ticked[*]}"
-      )" "${display[@]}") || exit "$EXIT_CANCELLED"
+    picked=$(pick_many "Purge which projects? Idle ${days}+ days are ticked." "$(printf '%s\n' "${ticked[@]}")" "${display[@]}") || exit "$EXIT_CANCELLED"
     mapfile -t chosen <<<"$picked"
   fi
 
-  local i freed=0 failed=0 done_paths=()
+  local i path freed=0 failed=0 done_paths=()
   for i in "${!display[@]}"; do
     printf '%s\n' "${chosen[@]}" | grep -qxF -- "${display[$i]}" || continue
-    bytes=$(bytes_of "${paths[$i]}")
-    if safe_remove "${paths[$i]}"; then
-      freed=$((freed + bytes))
-      done_paths+=("${paths[$i]}")
-    else
-      failed=$((failed + 1))
-    fi
+    while IFS= read -r path; do
+      bytes=$(bytes_of "$path")
+      if safe_remove "$path"; then
+        freed=$((freed + bytes))
+        done_paths+=("$path")
+      else
+        failed=$((failed + 1))
+      fi
+    done < <(jq -r --arg p "${projects[$i]}" '.projects[] | select(.path == $p) | .artifacts[].path' <<<"$report")
   done
 
   if [[ ${MOLARCHY_JSON:-0} == 1 ]]; then
@@ -249,7 +287,7 @@ cmd_purge() {
       "${done_paths[@]}" <<<"$report"
   else
     say ""
-    say "  ${C_GREEN}${C_BOLD}Purged ${#done_paths[@]} artifacts, freed $(human "$freed")${C_RESET}"
+    say "  ${C_GREEN}${C_BOLD}Purged ${#done_paths[@]} folders, freed $(human "$freed")${C_RESET}"
   fi
   ((failed == 0)) || return "$EXIT_PARTIAL"
 }

@@ -7,6 +7,7 @@
 #   molarchy-root coredumps-clear
 #   molarchy-root tmp-clear <age_days>
 #   molarchy-root snapshots-prune <config> <keep>
+#   molarchy-root optimize <trim|memory|smart|btrfs-scrub|btrfs-balance|pacman-lock>
 #
 # It takes an action and validated numbers or names, never a path, and reads
 # nothing from the user's config or whitelist. It prints one JSON line:
@@ -19,7 +20,7 @@ export LC_ALL=C
 # exist only so the test suite can run this unprivileged.
 if ((EUID == 0)); then
   export PATH=/usr/bin:/bin
-  unset MOLARCHY_COREDUMP_DIR MOLARCHY_VARTMP_DIR MOLARCHY_PACMAN_CACHE_DIR
+  unset MOLARCHY_COREDUMP_DIR MOLARCHY_VARTMP_DIR MOLARCHY_PACMAN_CACHE_DIR MOLARCHY_PACMAN_DB_LOCK MOLARCHY_VM_DIR
 fi
 COREDUMP_DIR=${MOLARCHY_COREDUMP_DIR:-/var/lib/systemd/coredump}
 VARTMP_DIR=${MOLARCHY_VARTMP_DIR:-/var/tmp}
@@ -106,8 +107,12 @@ case $ACTION in
     old=(find "$VARTMP_DIR" -xdev -mindepth 1 -name 'systemd-private-*' -prune
       -o -type f -atime +"$1" -mtime +"$1")
     bytes=$("${old[@]}" -printf '%b\n' 2>/dev/null | awk '{ s += $1 * 512 } END { printf "%d\n", s }')
-    # Not -delete: it implies -depth, which disables the -prune above.
-    "${old[@]}" -exec unlink -- {} \; 2>/dev/null || true
+    # /var/tmp is world-writable, so another user can swap a directory for a
+    # symlink while this runs. -execdir unlinks by name from inside the
+    # directory find already holds open, so a swapped path component can't
+    # redirect root elsewhere. (-exec would pass a full path, and -delete
+    # implies -depth, which disables the -prune above.)
+    "${old[@]}" -execdir unlink -- {} \; 2>/dev/null || true
     result true "${bytes:-0}"
     ;;
 
@@ -130,6 +135,61 @@ case $ACTION in
     snapper -c "$1" delete "${doomed[@]}" >&2 || fail "snapper delete failed"
     # btrfs frees snapshot space asynchronously, so there is no honest number yet.
     result true 0 "" "{\"deleted\":${#doomed[@]}}"
+    ;;
+
+  optimize)
+    (($# == 1)) || fail "usage: optimize <task-id>"
+    detail() { jq -nc --arg d "$1" '{detail: $d}'; }
+    case $1 in
+      trim)
+        out=$(fstrim -av 2>&1) || fail "fstrim failed: $(tail -n1 <<<"$out")"
+        bytes=$(grep -oE '\([0-9]+ bytes\)' <<<"$out" | tr -dc '0-9\n' | awk '{ s += $1 } END { printf "%d\n", s }')
+        result true 0 "" "$(detail "$(grep -c . <<<"$out") filesystems, $(numfmt --to=iec-i --suffix=B "${bytes:-0}") trimmed")"
+        ;;
+      memory)
+        vm=${MOLARCHY_VM_DIR:-/proc/sys/vm}
+        available() { awk '/^MemAvailable:/ { print $2 * 1024 }' /proc/meminfo; }
+        before=$(available)
+        # Flush dirty pages first, so dropping the cache loses nothing.
+        sync
+        echo 3 >"$vm/drop_caches" || fail "could not drop the page cache"
+        [[ ! -e $vm/compact_memory ]] || echo 1 >"$vm/compact_memory" 2>/dev/null || true
+        gained=$(freed "$(available)" "${before:-0}")
+        result true 0 "" "$(detail "page cache dropped, $(numfmt --to=iec-i --suffix=B "$gained") more available")"
+        ;;
+      smart)
+        report='' bad=0
+        while read -r name type; do
+          [[ $type == disk && $name != zram* && $name != loop* ]] || continue
+          health=$(smartctl -H "/dev/$name" 2>/dev/null |
+            sed -n 's/.*overall-health self-assessment test result: *//p; s/^SMART Health Status: *//p' | head -n1)
+          [[ -n $health ]] || health="no SMART data"
+          [[ $health == PASSED || $health == OK || $health == "no SMART data" ]] || bad=1
+          report+="${report:+, }$name: $health"
+        done < <(lsblk -dno NAME,TYPE)
+        [[ -n $report ]] || fail "no disks found"
+        ((bad == 0)) || fail "$report"
+        result true 0 "" "$(detail "$report")"
+        ;;
+      btrfs-scrub)
+        out=$(btrfs scrub start / 2>&1) || fail "btrfs scrub: $(tail -n1 <<<"$out")"
+        result true 0 "" "$(detail "scrub started")"
+        ;;
+      btrfs-balance)
+        out=$(btrfs balance start -dusage=50 / 2>&1) || fail "btrfs balance: $(tail -n1 <<<"$out")"
+        result true 0 "" "$(detail "$(tail -n1 <<<"$out")")"
+        ;;
+      pacman-lock)
+        db=$(pacman-conf DBPath | head -n1)
+        lock=${MOLARCHY_PACMAN_DB_LOCK:-${db%/}/db.lck}
+        [[ $lock == /*/db.lck ]] || fail "no pacman database path"
+        # Checked again here: the lock is only stale while no pacman is running.
+        pgrep -x pacman >/dev/null 2>&1 && fail "pacman is running"
+        [[ ! -e $lock ]] || unlink -- "$lock" || fail "could not remove $lock"
+        result true 0 "" "$(detail "removed $lock")"
+        ;;
+      *) fail "unknown optimize task: $1" ;;
+    esac
     ;;
 
   *) fail "unknown action: ${ACTION:-none}" ;;

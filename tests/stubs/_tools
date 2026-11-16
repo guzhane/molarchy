@@ -1,0 +1,45 @@
+# Sourced by the maintenance-tool stubs that `molarchy optimize` drives.
+#   STUB_ACTIVE        units `systemctl is-active` reports as active
+#   STUB_FAILED_UNITS  failed system units
+#   STUB_FSTYPE        filesystem of / (default ext4)
+#   STUB_SCRUB         date of the last btrfs scrub (default: never)
+#   STUB_BTRFS_META    btrfs metadata use in percent (default 40)
+#   STUB_SMART         SMART verdict (default PASSED)
+#   STUB_PACNEW        files `pacdiff -o` lists
+#   STUB_TOOL_FAIL     name of a tool that should fail
+tool=$(basename "$0")
+[[ ${STUB_TOOL_FAIL:-} == "$tool" ]] && {
+  echo "$tool: simulated failure" >&2
+  exit 1
+}
+case $tool in
+  systemctl)
+    case "$*" in
+      "is-active --quiet "*) [[ " ${STUB_ACTIVE-systemd-resolved} " == *" $3 "* ]] ;;
+      "--failed "*) for u in ${STUB_FAILED_UNITS:-}; do echo "$u loaded failed failed Some unit"; done ;;
+      *) exit 0 ;;
+    esac ;;
+  lsblk)
+    case "$*" in
+      "-dno ROTA") echo 0 ;;
+      "-dno NAME,TYPE") printf 'nvme0n1 disk\nzram0   disk\n' ;;
+    esac ;;
+  fstrim) echo "/: 1 GiB (1073741824 bytes) trimmed on /dev/nvme0n1p2" ;;
+  findmnt) echo "${STUB_FSTYPE:-ext4}" ;;
+  btrfs)
+    case "$*" in
+      "scrub status /")
+        echo "UUID:             0000"
+        if [[ -n ${STUB_SCRUB:-} ]]; then echo "Scrub started:    $STUB_SCRUB"; else printf '\tno stats available\n'; fi ;;
+      "filesystem usage -b /")
+        printf 'Overall:\n    Device size:\t\t 1000000\n    Device unallocated:\t\t 500000\n\n'
+        printf 'Metadata,DUP: Size:1000, Used:%s (x%%)\n' "$((${STUB_BTRFS_META:-40} * 10))" ;;
+      "scrub start /") echo "scrub started on /" ;;
+      "balance start "*) echo "Done, had to relocate 3 out of 20 chunks" ;;
+      *) exit 1 ;;
+    esac ;;
+  smartctl) echo "SMART overall-health self-assessment test result: ${STUB_SMART:-PASSED}" ;;
+  pacdiff) printf '%s\n' ${STUB_PACNEW:-} ;;
+  pacman-conf) echo "/nonexistent/pacman/" ;;
+  *) exit 0 ;;
+esac

@@ -78,8 +78,8 @@ glob_paths() {
 
 process_running() { pgrep -u "$EUID" -x "$1" >/dev/null 2>&1; }
 
-# root_run <action> [args...]: run one molarchy-root action through sudo
-# (SPEC §6.4). The caller already ran `sudo -v`, so -n never prompts here.
+# root_run <action> [args...]: run one molarchy-root action as root (SPEC §6.4).
+# The caller already ran root_auth, so sudo never prompts here.
 # Adds the helper's bytesFreed to BYTES_FREED.
 root_run() {
   local out line ok bytes error
@@ -87,8 +87,9 @@ root_run() {
     debug "dry run: would run molarchy-root $*"
     return 0
   fi
+  interrupted && return 1
   BYTES_FREED=${BYTES_FREED:-0}
-  out=$(sudo -n "$LIB_DIR/molarchy-root" "$@" 2>&1)
+  out=$(uninterrupted root_helper "$@" 2>&1)
   line=$(grep '^{' <<<"$out" | tail -n1)
   ok=$(jq -r '.ok // false' <<<"$line" 2>/dev/null)
   bytes=$(jq -r '.bytesFreed // 0' <<<"$line" 2>/dev/null)

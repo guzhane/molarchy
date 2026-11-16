@@ -97,11 +97,7 @@ cmd_installer() {
   else
     local picked
     say ""
-    picked=$(gum choose --no-limit --header "Delete which? (30+ days are ticked)" \
-      --selected="$(
-        IFS=,
-        echo "${ticked[*]}"
-      )" "${display[@]}") || exit "$EXIT_CANCELLED"
+    picked=$(pick_many "Delete which? 30+ days are ticked." "$(printf '%s\n' "${ticked[@]}")" "${display[@]}") || exit "$EXIT_CANCELLED"
     mapfile -t chosen <<<"$picked"
   fi
 

@@ -62,8 +62,8 @@ EOF
   [ "$status" -eq 2 ]
 }
 
-@test "planned commands say so instead of failing obscurely" {
-  run molarchy optimize
+@test "an unknown command is a usage error" {
+  run molarchy frobnicate
   [ "$status" -eq 2 ]
-  [[ $output == *"planned but not built yet"* ]]
+  [[ $output == *"unknown command 'frobnicate'"* ]]
 }

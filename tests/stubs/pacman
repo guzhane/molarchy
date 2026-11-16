@@ -1,18 +1,47 @@
 #!/usr/bin/env bash
 # Fake pacman. Orphans come from $STUB_ORPHANS ("name:KiB ..."), installed
-# packages from $STUB_PACKAGES. Nothing is ever owned by a package.
+# packages from $STUB_PACKAGES (1024 KiB each) and their files from
+# $STUB_PKG_FILES ("name:/path,/path ..."). -Rns forgets a package, or fails
+# with STUB_PACMAN_FAIL=1; $STUB_REQUIRED_BY ("name:dependant") makes pacman
+# refuse to plan the removal. Nothing on disk is ever owned by a package.
 source "$(dirname "$0")/_log"
-case $1 in
+removed=${BATS_TEST_TMPDIR:-/tmp}/pacman.removed
+installed() {
+  for p in ${STUB_PACKAGES:-}; do
+    grep -qxF -- "$p" "$removed" 2>/dev/null || echo "$p"
+  done
+}
+info() { printf 'Name            : %s\nInstalled Size  : %s.00 KiB\n\n' "$1" "$2"; }
+op=$1
+shift
+[[ ${1:-} == -- ]] && shift
+[[ ${1:-} == --noconfirm || ${1:-} == --print-format ]] && { [[ $1 == --print-format ]] && shift; shift; }
+[[ ${1:-} == -- ]] && shift
+case $op in
   -Qtdq) for o in ${STUB_ORPHANS:-}; do echo "${o%%:*}"; done; [[ -n ${STUB_ORPHANS:-} ]] ;;
   -Qi)
-    shift; [[ $1 == -- ]] && shift
     for name in "$@"; do
-      for o in ${STUB_ORPHANS:-}; do
-        [[ ${o%%:*} == "$name" ]] && printf 'Name            : %s\nInstalled Size  : %s.00 KiB\n\n' "$name" "${o#*:}"
-      done
+      for o in ${STUB_ORPHANS:-}; do [[ ${o%%:*} == "$name" ]] && info "$name" "${o#*:}"; done
+      installed | grep -qxF -- "$name" && info "$name" 1024
     done ;;
-  -Qq) printf '%s\n' ${STUB_PACKAGES:-} ;;
+  -Qei) for name in $(installed); do info "$name" 1024; done ;;
+  -Qq)
+    if (($#)); then installed | grep -qxF -- "$1"; else installed; fi ;;
+  -Qlq)
+    for entry in ${STUB_PKG_FILES:-}; do
+      [[ ${entry%%:*} == "$1" ]] && tr ',' '\n' <<<"${entry#*:}"
+    done ;;
   -Qoq) exit 1 ;;
-  -Rns) exit 0 ;;
+  -Rsp)
+    for r in ${STUB_REQUIRED_BY:-}; do
+      [[ ${r%%:*} == "$1" ]] && {
+        echo ":: removing $1 breaks dependency '$1' required by ${r#*:}"
+        exit 1
+      }
+    done
+    printf '%s\n' "$@" ;;
+  -Rns)
+    [[ ${STUB_PACMAN_FAIL:-0} == 1 ]] && { echo "error: failed to prepare transaction" >&2; exit 1; }
+    printf '%s\n' "$@" >>"$removed" ;;
   *) exit 1 ;;
 esac

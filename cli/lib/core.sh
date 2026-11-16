@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Core helpers shared by every molarchy script: paths, output and sizes.
 
-MOLARCHY_VERSION=0.3.0
+MOLARCHY_VERSION=0.4.0
 MOLARCHY_SCHEMA=1
 
 CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/molarchy
@@ -53,6 +53,58 @@ has() { command -v "$1" >/dev/null 2>&1; }
 now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 dry_run() { [[ ${DRY_RUN:-0} == 1 ]]; }
+
+# --- interrupts (SPEC §13) -------------------------------------------------------
+
+# Ctrl-C must not cut a deletion in half or leave it out of the log. Deleting
+# code brackets each item with critical_begin / critical_end: an interrupt
+# inside is remembered and acted on once the item is done and logged.
+INTERRUPTED=0
+CRITICAL=0
+
+interrupted() { ((INTERRUPTED)); }
+
+# interrupt_now: what to do once it is safe to stop. Category runners replace
+# this with a no-op, because they still have their result to print.
+interrupt_now() { exit 130; }
+
+on_interrupt() {
+  INTERRUPTED=1
+  ((CRITICAL)) || interrupt_now
+}
+
+critical_begin() { CRITICAL=1; }
+critical_end() {
+  CRITICAL=0
+  ! interrupted || interrupt_now
+}
+
+# uninterrupted <command...>: run it deaf to Ctrl-C, which the terminal sends
+# to every process in the foreground, children included.
+uninterrupted() (
+  trap '' INT
+  "$@"
+)
+
+# --- root -----------------------------------------------------------------------
+
+# The CLI reaches root through sudo. The Omarchy panel has no terminal to
+# prompt on, so it sets MOLARCHY_ROOT_VIA=pkexec and polkit asks instead.
+
+# root_auth: get root up front so later calls don't prompt mid-run.
+root_auth() {
+  [[ ${MOLARCHY_ROOT_VIA:-sudo} == pkexec ]] && return 0
+  sudo -v
+}
+
+# root_helper <action> [args...]: run one molarchy-root action as root (SPEC §6.4).
+root_helper() {
+  if [[ ${MOLARCHY_ROOT_VIA:-sudo} == pkexec ]]; then
+    pkexec "$LIB_DIR/molarchy-root" "$@"
+  else
+    sudo -n "$LIB_DIR/molarchy-root" "$@"
+  fi
+}
 
 # --- sizes --------------------------------------------------------------------
 

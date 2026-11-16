@@ -1,0 +1,94 @@
+#compdef molarchy
+# zsh completion for molarchy
+
+_molarchy_categories() {
+  local -a ids
+  ids=(${(f)"$(molarchy clean --list 2>/dev/null | sed -E 's/^([^ ]+) +(.*)$/\1:\2/')"})
+  _describe -t categories category ids
+}
+
+_molarchy_tasks() {
+  local -a ids
+  ids=(${(f)"$(molarchy optimize --list 2>/dev/null | sed -E 's/^([^ ]+) +(.*)$/\1:\2/')"})
+  _describe -t tasks task ids
+}
+
+_molarchy_apps() {
+  local -a apps
+  apps=(${(f)"$(molarchy uninstall --list --json 2>/dev/null | jq -r '.[] | "\(.id | gsub(":"; "\\:")):\(.source)"' 2>/dev/null)"})
+  _describe -t apps app apps
+}
+
+_molarchy() {
+  local -a globals commands
+  globals=(
+    '(-n --dry-run)'{-n,--dry-run}'[change nothing; show what would happen]'
+    '(-y --yes)'{-y,--yes}'[no prompts]'
+    '--json[machine-readable output]'
+    '--debug[trace to stderr]'
+    '(-q --quiet)'{-q,--quiet}'[errors only]'
+    '--no-color[plain output]'
+    '(-h --help)'{-h,--help}'[show help]'
+  )
+  commands=(
+    'check:dry-run everything, then pick what to run'
+    'clean:scan categories, then pick what to clean'
+    'scan:scan only and refresh the cached result'
+    'purge:remove build artifacts from idle projects'
+    'installer:remove leftover installers from Downloads'
+    'uninstall:remove an app and what it leaves behind'
+    'optimize:run maintenance tasks'
+    'analyze:explore disk usage'
+    'status:system dashboard with a health score'
+    'history:show what molarchy has deleted'
+    'completion:print a shell completion script'
+    'update:update molarchy'
+    "remove:delete molarchy's own config, cache and log"
+    'version:print the version'
+  )
+
+  local curcontext=$curcontext state line
+  _arguments -C $globals '1: :->command' '*:: :->args' && return
+
+  case $state in
+    command) _describe -t commands command commands ;;
+    args)
+      case $line[1] in
+        clean)
+          _arguments $globals \
+            '--only[only these categories]: :_sequence _molarchy_categories' \
+            '--except[skip these categories]: :_sequence _molarchy_categories' \
+            '--verbose[also show empty and unavailable categories]' \
+            '--list[list category ids]' \
+            '--whitelist[manage protected paths]: :(edit list add rm)'
+          ;;
+        scan) _arguments $globals '--verbose[also show empty and unavailable categories]' ;;
+        purge)
+          _arguments $globals '--days[idle days before a project is ticked]:days:' \
+            '--all[include active projects]' '--paths[edit the folders to scan]' '*:folder:_files -/'
+          ;;
+        uninstall)
+          _arguments $globals '--with-data[also remove config and data]' \
+            '--permanent[delete leftovers instead of trashing them]' \
+            '--list[list apps that can be uninstalled]' '*:app:_molarchy_apps'
+          ;;
+        optimize)
+          _arguments $globals '--only[only these tasks]: :_sequence _molarchy_tasks' '--list[list task ids]'
+          ;;
+        analyze)
+          _arguments '--json[print a JSON tree]' '--depth[levels of children in --json]:depth:' \
+            '--all-mounts[cross into other filesystems]' '1:folder:_files -/'
+          ;;
+        status) _arguments '--json[print one JSON object]' '--watch[stream NDJSON]' '--interval[refresh interval]:interval:' ;;
+        history)
+          _arguments '--json[print the raw log lines]' '--since[only newer entries]:duration:(24h 7d 30d)' \
+            '--cmd[only this command]:command:(clean purge installer uninstall optimize analyze)'
+          ;;
+        completion) _arguments '1:shell:(fish bash zsh)' ;;
+        *) _arguments $globals ;;
+      esac
+      ;;
+  esac
+}
+
+_molarchy "$@"

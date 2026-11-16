@@ -104,7 +104,8 @@ Environment variables override the file: `MOLARCHY_<KEY_UPPER>`, for example
 molarchy [global flags] [command] [command flags] [args]
 
 Commands:
-  (none)       interactive menu (gum)
+  (none)       interactive menu
+  check        dry-run clean, purge, installer and optimize; one report; pick what to run
   clean        scan and clean categories
   scan         scan only; writes scan.json
   purge        remove project build artifacts
@@ -193,7 +194,9 @@ Before acting, both MUST check the following. They refuse (return 1, log
 
 `clean`, `scan`, `purge`, `installer`, `uninstall` and `optimize` take
 `flock -n` on `scan.lock`. If the lock is held, exit 11 (the plugin uses this
-to show "busy").
+to show "busy"). On a terminal, every command except `scan` first waits up to
+30 s for the holder, which is usually the rescan that follows a clean
+(`MOLARCHY_LOCK_WAIT` sets the seconds; `0` never waits).
 
 ### 6.4 Root helper
 
@@ -208,10 +211,11 @@ molarchy-root journal-vacuum <size>
 molarchy-root coredumps-clear
 molarchy-root tmp-clear <age_days>
 molarchy-root snapshots-prune <config> <keep>
-molarchy-root optimize <task-id>
+molarchy-root optimize <trim|memory|smart|btrfs-scrub|btrfs-balance|pacman-lock>
 ```
 
-- The CLI invokes it with `sudo`. The plugin invokes it with `pkexec`.
+- The CLI invokes it with `sudo`. With `MOLARCHY_ROOT_VIA=pkexec` (set by the
+  plugin, which has no terminal to prompt on) it uses `pkexec` instead.
 - The polkit policy `org.molarchy.root` uses `auth_admin_keep`.
 - The helper re-validates every argument. It MUST NOT read the user's config
   or whitelist, since everything it needs comes from arguments.
@@ -279,12 +283,13 @@ Defaults: user-scope unless marked root. "Ticked" = `CATEGORY_DEFAULT_SELECTED`.
 | 7 | `aur` | developer | | ✔ | yay or paru cache dir exists | sizes of `~/.cache/yay/*`, `~/.cache/paru/clone/*` | `safe_remove` each |
 | 8 | `dev-caches` | developer | | ✔ | any known cache dir exists | see §7.4 | per tool, see §7.4 |
 | 9 | `browser-binaries` | developer | | ✔ | dir exists | `~/.cache/ms-playwright`, `~/.cache/puppeteer` | `safe_remove` |
-| 10 | `docker` | developer | | ✔ | `docker info` succeeds within 5 s | `docker system df` reclaimable for images, containers and build cache. **Never volumes**. NOTE `up to` | `docker container prune -f`, `docker image prune -f`, `docker builder prune -f` |
-| 11 | `browsers` | desktop | | ✔ | any known cache dir exists | §7.5. Skips a browser while its process is running (NOTE names it) | `safe_remove` the cache dirs of browsers that aren't running |
-| 12 | `app-caches` | desktop | | ✔ | always | `~/.cache/thumbnails`, `~/.cache/mesa_shader_cache*`, `~/.cache/qtshadercache*`, `~/.cache/nvidia/GLCache`, `~/.cache/fontconfig` | `safe_remove` contents |
-| 13 | `flatpak` | desktop | | ✔ | `flatpak` | flatpak has no dry run for `--unused`, so estimate read-only: runtimes no app uses, where an extension (`X.GL.default`, `X.Locale`) counts as used when `X` is. `NOTE` starts with `about` | `flatpak uninstall --unused -y --noninteractive` decides for real |
-| 14 | `trash` | desktop | | ✔ | trash dir non-empty | `~/.local/share/Trash/{files,info}` and `$mount/.Trash-$UID` | `gio trash --empty` |
-| 15 | `leftovers` | desktop | | ✘ | always | §7.6 | `safe_trash` each |
+| 10 | `docker` | developer | | ✔ | `docker info` succeeds within 5 s | sizes of dangling images (`docker images -f dangling=true`), plus the build cache's reclaimable figure from `docker system df`. Tagged images no container uses are **not** counted: `image prune` leaves them. **Never containers or volumes**. NOTE `up to` | `docker image prune -f`, `docker builder prune -f`. `bytesFreed` is prune's own total, or the drop in `docker system df` size when that total is zero or unreadable |
+| 11 | `docker-containers` | developer | | ✘ | `docker info` succeeds within 5 s | stopped containers (`exited`, `created`, `dead`) whose writable layer has any size, one item each. Per-item review | `docker container rm` each picked container, never `-f`, so one started since the scan is refused. **Never volumes** |
+| 12 | `browsers` | desktop | | ✔ | any known cache dir exists | §7.5. Skips a browser while its process is running (NOTE names it) | `safe_remove` the cache dirs of browsers that aren't running |
+| 13 | `app-caches` | desktop | | ✔ | always | `~/.cache/thumbnails`, `~/.cache/mesa_shader_cache*`, `~/.cache/qtshadercache*`, `~/.cache/nvidia/GLCache`, `~/.cache/fontconfig` | `safe_remove` contents |
+| 14 | `flatpak` | desktop | | ✔ | `flatpak` | flatpak has no dry run for `--unused`, so estimate read-only: runtimes no app uses, where an extension (`X.GL.default`, `X.Locale`) counts as used when `X` is. `NOTE` starts with `about` | `flatpak uninstall --unused -y --noninteractive` decides for real |
+| 15 | `trash` | desktop | | ✔ | trash dir non-empty | `~/.local/share/Trash/{files,info}` and `$mount/.Trash-$UID` | `gio trash --empty` |
+| 16 | `leftovers` | desktop | | ✘ | always | §7.6 | `safe_trash` each |
 
 ### 7.4 Dev caches
 
@@ -298,21 +303,27 @@ command when the tool is installed (it knows about locks), otherwise
 | pnpm | `~/.cache/pnpm` (metadata) | `safe_remove`. The content store is excluded: `pnpm store prune` frees an unmeasurable subset, so it waits for `--deep` |
 | yarn | `~/.cache/yarn` | `yarn cache clean` |
 | bun | `~/.bun/install/cache`, `~/.cache/bun` | `bun pm cache rm` |
-| uv | `$(uv cache dir)` | `uv cache clean` |
+| uv | `$UV_CACHE_DIR`, else `~/.cache/uv` | `uv cache clean` |
 | pip | `~/.cache/pip` | `pip cache purge` |
-| go | `$(go env GOCACHE)`, `$(go env GOMODCACHE)` | `go clean -cache` (modcache only in `--deep`) |
+| go | `$GOCACHE`, else `~/.cache/go-build` | `go clean -cache` (the module cache waits for `--deep`) |
 | cargo | `~/.cargo/registry/cache`, `~/.cargo/git/db` | `safe_remove` |
 | gradle | `~/.gradle/caches` | `safe_remove` (skipped if a gradle daemon is running) |
-| maven | `~/.m2/repository` | **report only** in v1 (often holds non-reproducible artifacts) |
+| maven | `~/.m2/repository` | **report only** (often holds non-reproducible artifacts) |
 | node-gyp | `~/.cache/node-gyp` | `safe_remove` |
 | typescript | `~/.cache/typescript` | `safe_remove` |
 | deno | `~/.cache/deno` | `safe_remove` |
 | composer | `~/.cache/composer` | `composer clear-cache` |
 | mise | `~/.cache/mise` | `mise cache clear` |
-| huggingface | `~/.cache/huggingface` | **report only**: models are expensive to fetch again |
+| huggingface | `$HF_HOME`, else `~/.cache/huggingface` | **report only**: models are expensive to fetch again |
+
+Paths come from the environment and each tool's documented default. A scan
+never runs the tools themselves: `go env` alone writes files, and a scan MUST
+be read-only.
 
 `NOTE` lists the three largest contributors, for example `npm, pnpm, uv`.
-`--json` includes a per-tool breakdown in `items`.
+`--json` includes a per-tool breakdown in `items`. Report-only tools are not
+items and not part of `bytes`; their sizes are appended to `NOTE`, for example
+`npm, pnpm, uv; kept: maven 1.2 GiB`.
 
 ### 7.5 Browsers
 
@@ -419,9 +430,11 @@ molarchy clean [-n] [-y] [--json] [--only id,…] [--except id,…] [--verbose] 
 3. Print the table, grouped System / Developer / Desktop. Rows whose status is
    `empty` or `unavailable` appear only with `--verbose`.
 4. With `--dry-run`, stop here.
-5. Interactive: `gum choose --no-limit` over the `ok` categories, ticked by
+5. Interactive: a `gum choose` checklist (`lib/pick.sh`: `x` ticks, `a` all,
+   enter confirms) over the `ok` categories, ticked by
    `defaultSelected`. Categories marked for per-item review (`orphans`,
-   `leftovers`) then show a second checklist of their items.
+   `docker-containers`, `leftovers`) then show a second checklist of their
+   items.
 6. If any selected category needs root, run `sudo -v` once. A refusal skips
    those categories (exit 5 if nothing else ran).
 7. Clean in display order and print `✓ label  freed`. Failures print `✗` with
@@ -459,6 +472,9 @@ molarchy purge [paths…] [-n] [-y] [--json] [--days N] [--paths] [--all]
   `node_modules`), skipping hidden dirs other than the artifact names.
 - Protection. An artifact is **excluded** if:
   - it contains a git-tracked file (`git ls-files --error-unmatch` on the dir), or
+  - it is a `build`, `dist`, `target`, `.venv` or `venv` inside a git
+    repository that git does not ignore (`git check-ignore`): an untracked,
+    unignored folder with such a name is uncommitted work, not build output, or
   - it contains a nested `.git`, or
   - it or its project contains a deploy key (`*.pem`, `id_*`, `*.key`) inside the artifact, or
   - it's whitelisted.
@@ -469,8 +485,10 @@ molarchy purge [paths…] [-n] [-y] [--json] [--days N] [--paths] [--all]
   files (excluding artifact dirs and `.git`, at most 3 levels deep). Projects
   active within `purge_idle_days` are listed but unticked (`--all` ticks them
   too).
-- Output is grouped by project: project path, age, and the artifacts beneath it
-  with sizes.
+- Output is one line per project: total size, idle days, project path and the
+  artifact kinds found (`3 folders: node_modules, dist`). Idle projects come
+  first, biggest first, then the active ones, dimmed. The checklist picks
+  whole projects; `--json` still lists every artifact.
 - Deletion is permanent via `safe_remove`. `--json` returns
   `{projects:[{path, idleDays, artifacts:[{path, kind, bytes, selected}]}]}`.
 
@@ -507,25 +525,34 @@ molarchy uninstall [<app>…] [-n] [-y] [--with-data] [--permanent] [--list [--j
   `~/.config/autostart/*.desktop` and `~/.local/share/applications/*.desktop`.
   Each candidate is classified as:
   - `cache`: under `~/.cache`. Selected by default.
-  - `config` or `data`: under `~/.config`, `~/.local/share` or `~/.local/state`. Selected only with `--with-data`, or `D` in the preview.
+  - `config` or `data`: under `~/.config`, `~/.local/share` or `~/.local/state`. Selected only with `--with-data`, or by ticking them in the checklist.
   - `launcher`: `.desktop` and autostart files. Selected by default.
 - Paths still referenced by another installed package's name signals are
   dropped.
 - **Rc-file references:** grep `~/.bashrc`, `~/.zshrc`,
   `~/.config/fish/**/*.fish`, `~/.config/hypr/**/*.conf` and `~/.profile` for
   the app's binary names. Matches are printed as `file:line`, never edited.
-- Leftovers go to Trash (`--permanent` deletes them instead).
+- Leftovers go to Trash (`--permanent` deletes them instead), and only after
+  the app itself was removed. A pacman package that another package requires
+  is refused before anything is touched (exit 1).
 - `--list --json` → `[{id, name, source: "pacman"|"flatpak"|"webapp"|"tui", sizeBytes}]`.
 
 ### 9.6 `optimize`
 
 `molarchy optimize [-n] [-y] [--only id,…] [--json]`. Each task has
 `detect` / `run` / `reason`. Tasks run sequentially, and every one prints
-`done`, `skipped (reason)` or `failed (reason)`.
+`done`, `skipped (reason)` or `failed (reason)`. Root is asked for only when
+a task that needs it is reached; a refusal skips those tasks. On a terminal
+the applicable tasks are first offered as a checklist, each with a line saying
+what it does (also shown by `--list`), all ticked. `--yes` accepts
+the scrub and stale-lock offers but never starts a balance. `--json` returns
+`{schema, mode: "optimize", tasks: [{id, label, description, needsRoot, result, detail, reason}]}`
+with `result` one of `done`, `skipped`, `failed`, `would-run`.
 
 | id | Root | Detect | Action |
 |---|---|---|---|
 | `trim` | ✔ | an SSD (`lsblk -d -o ROTA` = 0) and `fstrim.timer` not active | `fstrim -av` |
+| `memory` | ✔ | `/proc/meminfo` | `sync`, drop the page cache (`drop_caches` = 3), compact memory. Reports how much more is available |
 | `btrfs-scrub` | | btrfs root | report the last scrub date. If > 30 days or never, offer `btrfs scrub start` (root) |
 | `btrfs-alloc` | | btrfs root | report if metadata use > 90% or unallocated < 5%. Offer `btrfs balance start -dusage=50` (root, confirm separately) |
 | `dns-flush` | | `resolvectl` | `resolvectl flush-caches` |
@@ -535,6 +562,7 @@ molarchy uninstall [<app>…] [-n] [-y] [--with-data] [--permanent] [--list [--j
 | `mime-db` | | `update-mime-database` | run on `~/.local/share/mime` |
 | `failed-units` | | `systemctl` | report `systemctl --failed` and `--user --failed`. Report only |
 | `smart` | ✔ | `smartctl` | `smartctl -H` for each disk. Report only |
+| `docker` | | `docker info` succeeds within 5 s | report what `clean --only docker` could prune (sized by that category's own scan), and count stopped containers and unused volumes. Report only; volumes are never removed |
 | `pacman-db` | | always | report `.pacnew`/`.pacsave` files (`pacdiff -o`), stale `db.lck` (no pacman running). Report, offer to remove the stale lock (root) |
 
 ### 9.7 `analyze` (Go)
@@ -616,9 +644,25 @@ run (time, command, items, freed) and prints the raw log lines with `--json`.
 
 ### 9.11 Interactive menu
 
-`molarchy` with no args shows a `gum choose` of Clean, Purge, Installers,
-Uninstall, Optimize, Analyze, Status and History, with a header showing the
-reclaimable total from `scan.json` (age shown if > 1 day).
+`molarchy` with no args on a terminal opens a full-screen menu (plain bash,
+no gum) under a MOLARCHY block-letter logo stretched to the terminal width:
+Check, Clean, Uninstall, Optimize, Analyze, Status, Purge, Installers and
+History, under a header showing the reclaimable total from `scan.json` and its
+age. `↑↓`/`jk` move, `Enter` or a digit runs, `U` updates, `Q`/`Esc` quits.
+Each command runs on the normal screen so its output stays in the scrollback;
+a keypress returns to the menu. Without a terminal it prints the usage.
+
+### 9.12 `check`
+
+`molarchy check [-y] [--json]` runs `clean`, `purge`, `installer` and
+`optimize` as `--dry-run --json` child processes and prints one report: the
+disk usage, then Clean, Purge, Installers and Optimize sections with a meter per
+row and a subtotal per section, under one headline total
+of what each command would take with its defaults. On a terminal it then asks
+which commands to run; each one still shows its own checklist. `--yes` runs
+them all with their defaults. The commands run without their own rescan, and
+one rescan follows the last. Without a terminal it only reports. `--json`
+returns `{schema, mode: "check", totalBytes, clean, purge, installer, optimize}`.
 
 ## 10. Omarchy plugin
 
@@ -687,7 +731,7 @@ whose QML owns its panel, using `qs.Commons` / `qs.Ui` components.
     - Non-root rows run `molarchy clean --only <id> --yes --json`.
     - Root rows run `pkexec /usr/lib/molarchy/lib/molarchy-root …`, with arguments
       built from the scan.
-    - Review-type categories (`orphans`, `leftovers`) show "Review…", which
+    - Review-type categories (`orphans`, `docker-containers`, `leftovers`) show "Review…", which
       opens `molarchy clean --only <id>` in a floating terminal.
   - Footer: **Clean all** (ticked-by-default categories only, root ones batched
     into a single pkexec prompt), **Analyze**, **Purge…** (opens
@@ -779,11 +823,15 @@ container. The QML is tested manually per release using the checklist in
 - **Speed:** a full `scan` on a typical desktop (≤ 1 M files in `$HOME`) SHOULD
   finish in under 10 s. Categories run in parallel, and `du` is called once
   per root path, never per file.
-- **Resources:** scans run under `nice -n 10 ionice -c3`.
+- **Resources:** scans run under `nice -n 10 ionice -c3` (each where
+  available).
 - **Idempotence:** a second `clean --yes` right after the first reports ~0 and
   succeeds.
 - **Signals:** SIGINT during clean finishes the current item, logs, and exits
-  130. Partially cleaned categories report what was freed.
+  130. Partially cleaned categories report what was freed (`result: "failed"`,
+  `reason: "interrupted"`); categories not yet started are left out. `purge`,
+  `installer` and `uninstall` likewise finish and log the item in hand.
+  SIGINT during a scan stops the category scans too.
 - **Privacy:** nothing is sent anywhere. `scan.json` and the oplog are
   `0600`.
 
@@ -796,7 +844,10 @@ container. The QML is tested manually per release using the checklist in
 | Plugin kind | Single `bar-widget` that owns its panel and timer | Matches `omarchy.agents`. No separate `service` kind needed |
 | Background scan | Plugin timer, not a systemd unit | Plain-Arch users can add a user timer running `molarchy scan` (documented, not installed) |
 | Root execution | Fixed-action root helper via sudo/pkexec | No arbitrary paths ever run as root |
-| Default ticks | All ticked except `snapshots` and `leftovers` | These two are the only categories that can remove something a user might want |
+| Default ticks | All ticked except `snapshots`, `docker-containers` and `leftovers` | These are the only categories that can remove something a user might want |
+| Docker sizing | Dangling images only, not `docker system df`'s image figure | That figure counts every tagged image no container uses, which `image prune` never removes, so the total could never reach zero |
+| Stopped containers | Own category, unticked, per-container review | A stopped container is often a compose stack that is merely down |
+| `/var/tmp` deletion | `find -execdir unlink` in the root helper | The directory is world-writable; a full path could be redirected through a swapped symlink while root is deleting |
 | maven / huggingface | Report only | Costly or impossible to rebuild |
 
 ## 15. Open questions

@@ -55,11 +55,12 @@ checklist. A non-interactive run without `--yes` only reports.
 | Core dumps | `/var/lib/systemd/coredump` | Delete | yes |
 | Temp files | Old files in `/var/tmp`, `~/.local/share/Trash` | Age-based for `/var/tmp`; Trash is emptied | partly |
 | Snapshots | Btrfs snapper snapshots | Keep the newest N `number` snapshots (default 2; Omarchy's snapper already caps at 5). Unticked by default | yes |
-| Dev tool caches | npm, pnpm, yarn, bun, uv, pip, go, cargo, node-gyp, gradle, maven, ... | The tool's own clean command if one exists, otherwise delete the cache dir | no |
+| Dev tool caches | npm, pnpm, yarn, bun, uv, pip, go, cargo, node-gyp, gradle, ... | The tool's own clean command if one exists, otherwise delete the cache dir. maven and huggingface are sized but kept | no |
 | Browser binaries | Playwright, Puppeteer | Delete; they download again on demand | no |
 | Browser caches | Chromium, Chrome, Brave, Helium, Firefox, ... | Delete, skipped while that browser is running | no |
 | App caches | Thumbnails, shader caches, other `~/.cache` entries for known apps | Delete | no |
-| Docker | Stopped containers, dangling images, build cache | `docker system prune`, `docker builder prune`. Volumes are never touched | no |
+| Docker | Dangling images, build cache | `docker image prune`, `docker builder prune`. Volumes are never touched | no |
+| Stopped containers | Containers that are not running and hold space, picked one by one | `docker container rm`. Unticked by default: often a compose stack that is merely down | no |
 | App leftovers | `~/.config/X`, `~/.local/share/X`, `~/.cache/X` for apps no longer installed | Match against installed packages and desktop entries. Goes to Trash | no |
 
 Each category is a self-contained module with `detect`, `size` and `clean`

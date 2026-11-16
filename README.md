@@ -9,7 +9,7 @@
 A [Mole](https://github.com/tw93/Mole)-style cleaner and maintenance tool for Arch Linux,<br>
 with a native bar widget and panel for [Omarchy](https://omarchy.org).
 
-![Status: in design](https://img.shields.io/badge/status-in%20design-e0af68?style=flat-square)
+![Status: early development](https://img.shields.io/badge/status-early%20development-e0af68?style=flat-square)
 ![Platform: Arch Linux](https://img.shields.io/badge/platform-Arch%20Linux-1793d1?style=flat-square&logo=archlinux&logoColor=white)
 ![Omarchy plugin](https://img.shields.io/badge/Omarchy-plugin-7aa2f7?style=flat-square)
 ![Bash + Go](https://img.shields.io/badge/built%20with-bash%20%2B%20go-9ece6a?style=flat-square)
@@ -20,9 +20,10 @@ with a native bar widget and panel for [Omarchy](https://omarchy.org).
 </div>
 
 > [!WARNING]
-> **Early development.** `clean` (15 categories, system ones included), `scan`,
-> `purge`, `installer`, `analyze`, `status` and `history` work. `uninstall`,
-> `optimize` and the Omarchy plugin are still planned. The full spec is in
+> **Early development.** The whole CLI works: `clean` (16 categories, system
+> ones included), `scan`, `purge`, `installer`, `uninstall`, `optimize`,
+> `analyze`, `status` and `history`. The Omarchy plugin and the AUR package
+> are still planned. The full spec is in
 > [SPEC.md](SPEC.md), and the screenshot below is a mock-up.
 
 <p align="center">
@@ -45,9 +46,10 @@ Molarchy brings that experience to Arch:
 
 | Command | What it does |
 |---|---|
-| `molarchy clean` | Scans 15 categories of caches, logs, temp files and leftovers, shows what each would free, then cleans what you pick |
+| `molarchy check` | Dry-runs everything below and shows one report, then lets you pick what to run for real |
+| `molarchy clean` | Scans 16 categories of caches, logs, temp files and leftovers, shows what each would free, then cleans what you pick |
 | `molarchy uninstall <app>` | Removes a package **and** the config, data and cache it leaves behind. Your personal data is kept unless you ask |
-| `molarchy optimize` | Maintenance: `fstrim`, btrfs health, DNS flush, font and desktop cache rebuilds, failed units, SMART |
+| `molarchy optimize` | Maintenance: `fstrim`, memory caches, btrfs health, DNS flush, font and desktop cache rebuilds, failed units, SMART, Docker report |
 | `molarchy analyze [path]` | Interactive disk explorer TUI with vim keys, filtering and moves to Trash |
 | `molarchy status` | Live dashboard for CPU, memory, disk, network, battery and processes, with a health score |
 | `molarchy purge` | Finds `node_modules`, `target`, `.venv`, `dist` and similar in projects you haven't touched lately |
@@ -79,9 +81,10 @@ Running `molarchy` with no arguments opens an interactive menu.
 - npm, pnpm, yarn, bun
 - uv, pip
 - go, cargo
-- gradle, maven, node-gyp
+- gradle, node-gyp
 - Playwright and Puppeteer browsers
-- Docker: stopped containers, dangling images, build cache
+- Docker: dangling images and build cache
+- Stopped Docker containers, only the ones you pick
 - AUR helper build dirs (yay, paru)
 
 </td>
@@ -111,10 +114,10 @@ default:
 - ✅ **Root only when needed:** run it as yourself. It asks for `sudo` (or polkit in the panel) only for system categories.
 - ✅ **Rebuildable vs. irreplaceable:** caches and build artifacts are deleted outright. App data and user files go to the **Trash**.
 - ✅ **Protected paths:** it refuses `/`, `$HOME`, system dirs and package-owned files, and won't follow symlinks out of a target.
-- ✅ **Purge respects your work:** projects active in the last 7 days, git-tracked files and nested repos are left alone.
+- ✅ **Purge respects your work:** projects active in the last 7 days, git-tracked files and nested repos are left alone, and in a git repo a `build` or `dist` folder counts only if git ignores it.
 - ✅ **Whitelist:** list paths in `~/.config/molarchy/whitelist`. If the whitelist can't be read, Molarchy stops rather than guessing.
 - ✅ **Audit log:** every deletion is recorded. See `molarchy history`.
-- ✅ **Never touched:** Docker volumes, your current snapshot, and anything you didn't select.
+- ✅ **Never touched:** Docker volumes, running containers, your current snapshot, and anything you didn't select.
 
 ## Omarchy plugin
 
@@ -210,9 +213,9 @@ mise run lint
 - [x] **v0.1:** `clean`, `scan`, `history` with 7 user-level categories, `--dry-run`/`--yes`/`--json`, whitelist, audit log, 70 tests
 - [x] **v0.2:** system categories through a root helper (pacman, orphans, journal, core dumps, temp files, snapshots), app leftovers, flatpak, `purge`, `installer`, Arch CI
 - [x] **v0.3:** `analyze` disk explorer and `status` dashboard (Go)
-- [ ] **v0.4:** `uninstall` and `optimize`
+- [x] **v0.4:** `uninstall`, `optimize`, shell completions, `update`, `remove`
 - [ ] **v0.5:** Omarchy plugin: bar widget, panel, background scan
-- [ ] **v1.0:** AUR package, shell completions, plugins site listing
+- [ ] **v1.0:** AUR package, plugins site listing
 
 ## Molarchy vs. Mole
 
@@ -222,6 +225,7 @@ mise run lint
 | Mole | Molarchy | |
 |---|---|---|
 | `mo clean` | `molarchy clean` | ✅ plus snapshots, flatpak and pacman |
+| | `molarchy check` | ➕ dry-runs every command below and shows one report, then lets you pick what to run for real |
 | `mo uninstall` | `molarchy uninstall` | ✅ pacman, AUR, flatpak, Omarchy web apps |
 | `mo optimize` | `molarchy optimize` | ✅ Linux maintenance tasks |
 | `mo analyze` | `molarchy analyze` | ✅ |

@@ -48,12 +48,31 @@ select_categories() {
 # Scans run in parallel; cleans run one at a time, in order.
 run_categories() {
   local op=$1 id tmp rc
+  local -a gentle=() pids=() ran=()
   shift
   tmp=$(mktemp -d)
 
+  # A scan is background work: lowest CPU and disk priority (SPEC §13).
+  has nice && gentle+=(nice -n 10)
+  has ionice && gentle+=(ionice -c3)
+
+  # This runs in a command substitution, where the caller's INT trap is gone.
+  if [[ $op == scan ]]; then
+    # timeout puts each scan in its own process group, out of Ctrl-C's reach.
+    trap 'kill "${pids[@]}" 2>/dev/null; rm -rf -- "$tmp"; exit 130' INT # safety: own temp dir
+  else
+    # Let the category in hand finish, then stop before the next one.
+    trap 'INTERRUPTED=1' INT
+  fi
+
   for id in "$@"; do
+    interrupted && break
+    ran+=("$id")
     if [[ $op == scan ]]; then
-      timeout "$CATEGORY_TIMEOUT" "$RUNNER" scan "$CATEGORIES_DIR/$id.sh" >"$tmp/$id.json" 2>"$tmp/$id.err" &
+      # 9>&-: a scan that outlives us must not keep holding the run lock.
+      timeout "$CATEGORY_TIMEOUT" "${gentle[@]}" "$RUNNER" scan "$CATEGORIES_DIR/$id.sh" \
+        >"$tmp/$id.json" 2>"$tmp/$id.err" 9>&- &
+      pids+=($!)
       echo $! >"$tmp/$id.pid"
     else
       if [[ -n ${SELECTION[$id]+x} ]]; then
@@ -66,6 +85,7 @@ run_categories() {
     fi
   done
 
+  set -- "${ran[@]}"
   for id in "$@"; do
     if [[ -e $tmp/$id.pid ]]; then
       wait "$(<"$tmp/$id.pid")"
@@ -159,4 +179,12 @@ render_table() {
   done
   say ""
   say "  ${C_BOLD}$(printf '%-26s' Reclaimable) ${C_GREEN}$(printf '%11s' "$(human "$(jq .totalBytes <<<"$json")")")${C_RESET}"
+}
+
+# background_rescan: refresh scan.json after something was deleted, without
+# making the user wait for it.
+background_rescan() {
+  [[ ${MOLARCHY_NO_RESCAN:-0} == 1 ]] && return 0
+  dry_run && return 0
+  (DRY_RUN=0 ASSUME_YES=0 MOLARCHY_JSON=0 "$SELF" scan --quiet >/dev/null 2>&1 9>&- &)
 }

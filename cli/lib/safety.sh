@@ -48,6 +48,8 @@ safety_check() {
 _safe_delete() {
   local action=$1 path=$2 reason bytes err child rc=0
 
+  # Interrupted: nothing new is started.
+  interrupted && return 1
   [[ -e $path || -L $path ]] || return 0
 
   if ! reason=$(safety_check "$path"); then
@@ -73,18 +75,22 @@ _safe_delete() {
     return 0
   fi
 
+  # From here to the log line is one item: Ctrl-C waits for it (SPEC §13).
+  critical_begin
   if [[ $action == trash ]]; then
-    err=$(gio trash -- "$path" 2>&1)
+    err=$(uninterrupted gio trash -- "$path" 2>&1)
   else
-    err=$(rm -rf --one-file-system -- "$path" 2>&1)
+    err=$(uninterrupted rm -rf --one-file-system -- "$path" 2>&1)
   fi
   # shellcheck disable=SC2181
   if [[ $? -eq 0 && ! -e $path && ! -L $path ]]; then
     oplog_write "$action" "$path" "$bytes" ok
+    critical_end
     return 0
   fi
   oplog_write "$action" "$path" "$bytes" failed "${err:-could not delete}"
   warn "could not $action $path: ${err:-unknown error}"
+  critical_end
   return 1
 }
 
@@ -109,11 +115,15 @@ run_tool() {
     debug "dry run: would run $*"
     return 0
   fi
-  if out=$("$@" 2>&1); then
+  interrupted && return 1
+  critical_begin
+  if out=$(uninterrupted "$@" 2>&1); then
     oplog_write exec "$*" 0 ok
+    critical_end
     return 0
   fi
   oplog_write exec "$*" 0 failed "$(tail -n1 <<<"$out")"
   warn "$label: '$*' failed: $(tail -n1 <<<"$out")"
+  critical_end
   return 1
 }

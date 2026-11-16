@@ -61,13 +61,10 @@ review_items() {
     local labels=() ticked='' line
     for line in "${display[@]}"; do labels+=("${line%%$'\x1f'*}"); done
     if jq -e --arg id "$id" '.categories[] | select(.id == $id) | .reviewSelected' <<<"$scan" >/dev/null; then
-      ticked=$(
-        IFS=,
-        echo "${labels[*]}"
-      )
+      ticked=$(printf '%s\n' "${labels[@]}")
     fi
-    chosen=$(gum choose --no-limit --header "$(jq -r --arg id "$id" '.categories[] | select(.id == $id) | .label' <<<"$scan"): which ones?" \
-      --selected="$ticked" "${labels[@]}") || exit "$EXIT_CANCELLED"
+    chosen=$(pick_many "$(jq -r --arg id "$id" '.categories[] | select(.id == $id) | .label' <<<"$scan"): which ones?" \
+      "$ticked" "${labels[@]}") || exit "$EXIT_CANCELLED"
     paths=''
     for line in "${display[@]}"; do
       grep -qxF -- "${line%%$'\x1f'*}" <<<"$chosen" && paths+=${line#*$'\x1f'}$'\n'
@@ -79,12 +76,6 @@ review_items() {
     fi
   done
   ids=("${keep[@]}")
-}
-
-background_rescan() {
-  [[ ${MOLARCHY_NO_RESCAN:-0} == 1 ]] && return 0
-  dry_run && return 0
-  (DRY_RUN=0 ASSUME_YES=0 MOLARCHY_JSON=0 "$SELF" scan --quiet >/dev/null 2>&1 9>&- &)
 }
 
 cmd_clean() {
@@ -164,11 +155,7 @@ cmd_clean() {
     mapfile -t ticked < <(jq -r '.categories[] | select(.status == "ok" and .defaultSelected) | .label' <<<"$scan")
     local chosen
     say ""
-    chosen=$(gum choose --no-limit --header "Clean which?" \
-      --selected="$(
-        IFS=,
-        echo "${ticked[*]}"
-      )" "${labels[@]}") || exit "$EXIT_CANCELLED"
+    chosen=$(pick_many "Clean which?" "$(printf '%s\n' "${ticked[@]}")" "${labels[@]}") || exit "$EXIT_CANCELLED"
     mapfile -t picked < <(jq -r --arg chosen "$chosen" '
       ($chosen | split("\n")) as $c | .categories[] | select(.label as $l | $c | index($l)) | .id' <<<"$scan")
   fi
@@ -187,7 +174,7 @@ cmd_clean() {
       say ""
       say "${C_DIM}System categories need root: ${rooted[*]}${C_RESET}"
     fi
-    if ! sudo -v; then
+    if ! root_auth; then
       warn "no root: skipping ${rooted[*]}"
       mapfile -t picked < <(printf '%s\n' "${picked[@]}" | grep -vxF -f <(printf '%s\n' "${rooted[@]}"))
       ((${#picked[@]})) || exit "$EXIT_NO_ROOT"
@@ -197,6 +184,9 @@ cmd_clean() {
   say ""
   local before after results freed
   before=$(disk_free)
+  # Ctrl-C from here on: the category in hand finishes, then the summary below
+  # still reports what was freed before exiting 130 (SPEC §13).
+  critical_begin
   results=$(run_categories clean "${picked[@]}")
   after=$(disk_free)
   freed=$(jq '[.[].bytesFreed // 0] | add // 0' <<<"$results")
@@ -213,5 +203,9 @@ cmd_clean() {
     say "  ${C_GREEN}${C_BOLD}Freed $(human "$freed")${C_RESET}"
   fi
 
+  if interrupted; then
+    warn "interrupted: the remaining categories were not cleaned"
+    exit 130
+  fi
   jq -e 'all(.[]; .result == "cleaned")' <<<"$results" >/dev/null || return "$EXIT_PARTIAL"
 }

@@ -28,6 +28,12 @@ source "$LIB_DIR/category.sh"
 
 op=$1 file=$2
 
+# Ctrl-C while cleaning: finish and log the item in hand, start nothing new,
+# and still print the result so what was freed gets reported (SPEC §13).
+# shellcheck disable=SC2329 # called by on_interrupt and critical_end in core.sh
+interrupt_now() { :; }
+[[ $op != clean ]] || trap on_interrupt INT
+
 CATEGORY_ROOT=0
 CATEGORY_DEFAULT_SELECTED=1
 CATEGORY_ORDER=500
@@ -77,6 +83,10 @@ if [[ $op == clean && $status == ok ]]; then
       BYTES_FREED=$((BYTES - $(bytes_of "${paths[@]}")))
       ((BYTES_FREED >= 0)) || BYTES_FREED=0
     fi
+  fi
+  if interrupted; then
+    clean_rc=1
+    REASON=${REASON:-interrupted}
   fi
   if ((clean_rc == 0)); then result=cleaned; else result=failed; fi
 fi

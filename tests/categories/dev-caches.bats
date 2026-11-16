@@ -12,6 +12,20 @@ setup() {
   mkfile "$HOME/.cache/unrelated/keep" 8
 }
 
+@test "maven and huggingface are sized in the note but never counted or cleaned" {
+  before=$(category_json "$(scan_only dev-caches)" dev-caches | jq .bytes)
+  mkfile "$HOME/.m2/repository/org/lib.jar" 2048
+  mkfile "$HOME/.cache/huggingface/hub/model.bin" 4096
+  c=$(category_json "$(scan_only dev-caches)" dev-caches)
+  [ "$(jq .bytes <<<"$c")" = "$before" ]
+  [ "$(jq -r .note <<<"$c")" = "mise, npm, pnpm; kept: maven 2.0 MiB, huggingface 4.0 MiB" ]
+  [ "$(jq '[.items[].label] | index("maven")' <<<"$c")" = null ]
+  clean_only dev-caches >/dev/null
+  [ -f "$HOME/.m2/repository/org/lib.jar" ]
+  [ -f "$HOME/.cache/huggingface/hub/model.bin" ]
+  [ ! -e "$HOME/.cache/node-gyp" ]
+}
+
 @test "unavailable when no known cache exists" {
   rm -rf "$HOME/.npm" "$HOME/.cache"
   out=$(scan_only dev-caches)

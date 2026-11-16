@@ -37,6 +37,15 @@ dev_cache_entries() {
   printf '%s\t%s\n' go "${GOCACHE:-$cache/go-build}"
 }
 
+# label<TAB>path: sized and named in the note, never cleaned (SPEC §7.4). Maven
+# repositories often hold artifacts nothing can fetch again, and models are
+# expensive to download twice.
+dev_cache_kept() {
+  printf '%s\t%s\n' \
+    maven "$HOME/.m2/repository" \
+    huggingface "${HF_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}"
+}
+
 category_detect() {
   local label path
   while IFS=$'\t' read -r label path; do
@@ -56,6 +65,14 @@ category_scan() {
     add_item "$path" "$label"
   done < <(dev_cache_entries)
   NOTE=$(top_labels 3)
+
+  local bytes kept=''
+  while IFS=$'\t' read -r label path; do
+    [[ $path == /* && -d $path ]] || continue
+    bytes=$(bytes_of "$path")
+    ((bytes > 0)) && kept+="${kept:+, }$label $(human "$bytes")"
+  done < <(dev_cache_kept)
+  [[ -z $kept ]] || NOTE+="${NOTE:+; }kept: $kept"
 }
 
 # clean_one <label> <path>

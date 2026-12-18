@@ -5,11 +5,13 @@ set -Eeuo pipefail
 shopt -s nullglob
 
 SELF=$(realpath -- "${BASH_SOURCE[0]}")
-# A checkout keeps lib/ next to this script; a package installs it under /usr/lib.
+# A checkout keeps lib/ next to this script; an install puts it in ../lib/molarchy.
 if [[ -n ${MOLARCHY_LIB_DIR:-} ]]; then
   BASE_DIR=$MOLARCHY_LIB_DIR
 elif [[ -d ${SELF%/*}/lib ]]; then
   BASE_DIR=${SELF%/*}
+elif [[ -d ${SELF%/*}/../lib/molarchy ]]; then
+  BASE_DIR=$(realpath -sm -- "${SELF%/*}/../lib/molarchy")
 else
   BASE_DIR=/usr/lib/molarchy
 fi

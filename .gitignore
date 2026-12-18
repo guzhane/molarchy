@@ -1,1 +1,6 @@
 cli/bin/
+*.swp
+*.swo
+*~
+.DS_Store
+coverage.out

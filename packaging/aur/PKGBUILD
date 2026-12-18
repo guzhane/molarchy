@@ -1,0 +1,48 @@
+# Maintainer: Oguzhan Ertas <74022564+guzhane@users.noreply.github.com>
+# To publish/update on the AUR after pushing a tag (e.g. v0.4.0):
+#   1. Update pkgver below and run: updpkgsums
+#   2. Regenerate .SRCINFO: makepkg --printsrcinfo > .SRCINFO
+#   3. Push PKGBUILD and .SRCINFO to ssh://aur@aur.archlinux.org/molarchy.git
+
+pkgname=molarchy
+pkgver=0.4.0
+pkgrel=1
+pkgdesc="Mole-style system cleaner and maintenance tool for Arch Linux"
+arch=('x86_64' 'aarch64')
+url="https://github.com/guzhane/molarchy"
+license=('MIT')
+depends=(
+  'bash'
+  'coreutils'
+  'findutils'
+  'gawk'
+  'glib2'
+  'grep'
+  'gum'
+  'jq'
+  'procps-ng'
+  'sed'
+  'util-linux'
+)
+makedepends=('go')
+optdepends=(
+  'pacman-contrib: pacman cache cleaning via paccache'
+  'docker: dangling image, build cache and stopped container cleaning'
+  'flatpak: unused Flatpak runtime removal'
+  'snapper: btrfs snapshot pruning'
+  'smartmontools: SMART disk health checks in optimize'
+  'btrfs-progs: btrfs scrub and balance checks in optimize'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  export GOPATH="$srcdir/gopath"
+  make GOFLAGS="-buildvcs=false -mod=readonly -modcacherw" build
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make DESTDIR="$pkgdir" PREFIX=/usr install-files
+}

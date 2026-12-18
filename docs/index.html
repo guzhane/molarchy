@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Molarchy — Arch Linux cleaner</title>
+  <meta name="description" content="Mole inspired cleaner and maintenance CLI for Arch Linux and Omarchy.">
+  <meta property="og:title" content="Molarchy — Arch Linux cleaner">
+  <meta property="og:description" content="One scan across 16 categories. Deletes only what you pick.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://guzhane.github.io/molarchy/">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F6F5F1;
+      --bg-alt: #EFECE6;
+      --ink: #141413;
+      --ink-2: #575652;
+      --ink-3: #85837D;
+      --line: rgba(20, 20, 19, 0.12);
+      --line-strong: rgba(20, 20, 19, 0.24);
+      --term-bg: #181817;
+      --term-ink: #EEEDE8;
+      --term-muted: #8E8C86;
+      --term-accent: #C7B99E;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141413;
+        --bg-alt: #1C1C1A;
+        --ink: #EEEDE8;
+        --ink-2: #A19F99;
+        --ink-3: #706E69;
+        --line: rgba(238, 237, 232, 0.12);
+        --line-strong: rgba(238, 237, 232, 0.24);
+        --term-bg: #0E0E0D;
+        --term-ink: #EEEDE8;
+        --term-muted: #7A7873;
+        --term-accent: #C7B99E;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: "Manrope", system-ui, sans-serif;
+      font-size: 15px;
+      line-height: 24px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
+    }
+
+    .mono {
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Full-width top bar */
+    .topbar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 32px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand svg {
+      width: 20px;
+      height: 15px;
+      display: block;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+
+    .topbar-link {
+      color: var(--ink);
+      font-weight: 500;
+      transition: opacity 200ms var(--ease);
+    }
+
+    .topbar-link:hover {
+      opacity: 0.65;
+    }
+
+    /* Main full-width split hero */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hero {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      border-bottom: 1px solid var(--line);
+      flex: 1;
+    }
+
+    .hero-left {
+      padding: 56px 40px 48px 32px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 36px;
+      border-right: 1px solid var(--line);
+    }
+
+    .mole-mark {
+      width: 80px;
+      height: 60px;
+      display: block;
+      color: var(--ink);
+      margin-bottom: 28px;
+      image-rendering: pixelated;
+    }
+
+    .hero-title {
+      margin: 0 0 16px 0;
+      font-size: 40px;
+      line-height: 44px;
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      max-width: 16ch;
+      text-wrap: balance;
+    }
+
+    .hero-copy {
+      margin: 0;
+      max-width: 44ch;
+      font-size: 16px;
+      line-height: 24px;
+      color: var(--ink-2);
+      text-wrap: pretty;
+    }
+
+    /* Install bar */
+    .install-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .install-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px 10px 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      background-color: var(--bg-alt);
+    }
+
+    .install-cmd {
+      margin: 0;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--ink);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      padding: 6px 12px;
+      border: 1px solid var(--ink);
+      border-radius: 4px;
+      background-color: var(--ink);
+      color: var(--bg);
+      font-family: "Manrope", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+    }
+
+    .copy-btn:hover {
+      opacity: 0.85;
+    }
+
+    .copy-btn:active {
+      transform: scale(0.98);
+    }
+
+    .install-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--ink-3);
+    }
+
+    .install-meta a {
+      color: var(--ink);
+      font-weight: 500;
+      border-bottom: 1px solid var(--line-strong);
+      transition: border-color 200ms var(--ease);
+    }
+
+    .install-meta a:hover {
+      border-color: var(--ink);
+    }
+
+    /* Right column: clean terminal preview */
+    .hero-right {
+      background-color: var(--term-bg);
+      color: var(--term-ink);
+      padding: 40px 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .term-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid rgba(238, 237, 232, 0.1);
+      font-size: 13px;
+      color: var(--term-muted);
+    }
+
+    .term-cmd {
+      color: var(--term-ink);
+    }
+
+    .term-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      line-height: 28px;
+    }
+
+    .term-table td {
+      padding: 2px 0;
+    }
+
+    .term-size {
+      text-align: right;
+      padding-right: 24px;
+      color: var(--term-accent);
+      white-space: nowrap;
+    }
+
+    .term-note {
+      color: var(--term-muted);
+    }
+
+    .term-total td {
+      padding-top: 14px;
+      border-top: 1px solid rgba(238, 237, 232, 0.12);
+      color: var(--term-ink);
+      font-weight: 500;
+    }
+
+    .term-total .term-size {
+      color: var(--term-ink);
+    }
+
+    /* Full-width 3-column summary strip */
+    .strip {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--line);
+    }
+
+    .strip-col {
+      padding: 28px 32px;
+      border-right: 1px solid var(--line);
+    }
+
+    .strip-col:last-child {
+      border-right: none;
+    }
+
+    .strip-label {
+      margin: 0 0 12px 0;
+      font-size: 13px;
+      line-height: 20px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .strip-text {
+      margin: 0;
+      font-size: 14px;
+      line-height: 22px;
+      color: var(--ink-2);
+    }
+
+    .cmd-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 16px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 13px;
+      line-height: 22px;
+      color: var(--ink-2);
+    }
+
+    .cmd-grid strong {
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    /* Full-width footer */
+    .footer {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 32px;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--ink-3);
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+    }
+
+    .footer-links a {
+      color: var(--ink-2);
+      transition: color 200ms var(--ease);
+    }
+
+    .footer-links a:hover {
+      color: var(--ink);
+    }
+
+    @media (max-width: 900px) {
+      .topbar,
+      .footer {
+        padding: 16px 20px;
+      }
+
+      .hero {
+        grid-template-columns: 1fr;
+      }
+
+      .hero-left {
+        padding: 36px 20px;
+        border-right: none;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .hero-title {
+        font-size: 32px;
+        line-height: 36px;
+      }
+
+      .hero-right {
+        padding: 28px 20px;
+      }
+
+      .strip {
+        grid-template-columns: 1fr;
+      }
+
+      .strip-col {
+        padding: 24px 20px;
+        border-right: none;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .strip-col:last-child {
+        border-bottom: none;
+      }
+
+      .topbar-meta {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Molarchy">
+      <svg viewBox="0 0 8 6" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+        <path d="M2 0h4v1H2zM1 1h6v1H1zM1 2h1v1H1zM3 2h2v1H3zM6 2h1v1H6zM1 3h2v1H1zM5 3h2v1H5zM1 4h6v1H1zM0 5h8v1H0z"/>
+      </svg>
+      <span>molarchy</span>
+    </a>
+    <div class="topbar-right">
+      <span class="topbar-meta mono">Arch Linux · Omarchy · MIT</span>
+      <a class="topbar-link" href="https://github.com/guzhane/molarchy" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-left">
+        <div>
+          <svg class="mole-mark" viewBox="0 0 8 6" shape-rendering="crispEdges" fill="currentColor" role="img" aria-label="Minimal monochrome pixel art mole peeking above ground">
+            <path d="M2 0h4v1H2zM1 1h6v1H1zM1 2h1v1H1zM3 2h2v1H3zM6 2h1v1H6zM1 3h2v1H1zM5 3h2v1H5zM1 4h6v1H1zM0 5h8v1H0z"/>
+          </svg>
+          <h1 class="hero-title">Clean your Arch system in one quiet pass</h1>
+          <p class="hero-copy">
+            Scans 16 cache, log, snapshot, and leftover categories. Shows what it found. Deletes only what you pick.
+          </p>
+        </div>
+
+        <div class="install-wrap">
+          <div class="install-bar">
+            <code class="install-cmd mono" id="install-cmd">yay -S molarchy</code>
+            <button class="copy-btn" type="button" id="copy-btn">Copy</button>
+          </div>
+          <div class="install-meta">
+            <span>Arch Linux (AUR)</span>
+            <a href="https://github.com/guzhane/molarchy#install" target="_blank" rel="noopener noreferrer">From source</a>
+            <a href="https://github.com/guzhane/molarchy/blob/main/SPEC.md" target="_blank" rel="noopener noreferrer">Read spec</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-right" aria-label="Example output of molarchy clean">
+        <div class="term-head mono">
+          <span class="term-cmd">$ molarchy clean --dry-run</span>
+          <span>16 categories</span>
+        </div>
+        <table class="term-table mono">
+          <tbody>
+            <tr>
+              <td>Dev tool caches</td>
+              <td class="term-size">4.1 GiB</td>
+              <td class="term-note">npm, pnpm, uv, bun</td>
+            </tr>
+            <tr>
+              <td>Btrfs snapshots</td>
+              <td class="term-size">3.6 GiB</td>
+              <td class="term-note">keeps last 2</td>
+            </tr>
+            <tr>
+              <td>Docker leftovers</td>
+              <td class="term-size">2.3 GiB</td>
+              <td class="term-note">volumes kept</td>
+            </tr>
+            <tr>
+              <td>Browser binaries</td>
+              <td class="term-size">1.8 GiB</td>
+              <td class="term-note">playwright</td>
+            </tr>
+            <tr>
+              <td>Pacman cache</td>
+              <td class="term-size">1.2 GiB</td>
+              <td class="term-note">keeps 1 version</td>
+            </tr>
+            <tr>
+              <td>Browser caches</td>
+              <td class="term-size">920.0 MiB</td>
+              <td class="term-note">skips open</td>
+            </tr>
+            <tr>
+              <td>Systemd journal</td>
+              <td class="term-size">640.0 MiB</td>
+              <td class="term-note">keeps 200M</td>
+            </tr>
+            <tr>
+              <td>App leftovers</td>
+              <td class="term-size">410.0 MiB</td>
+              <td class="term-note">to Trash</td>
+            </tr>
+            <tr class="term-total">
+              <td>Reclaimable</td>
+              <td class="term-size">15.2 GiB</td>
+              <td class="term-note">dry run</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="strip" aria-label="Overview">
+      <div class="strip-col">
+        <h2 class="strip-label">What it cleans</h2>
+        <p class="strip-text">
+          Pacman cache, orphans, systemd journal, core dumps, Btrfs snapshots, dev tool caches, Docker build cache, browser caches, Flatpak runtimes, and uninstalled app leftovers.
+        </p>
+      </div>
+
+      <div class="strip-col">
+        <h2 class="strip-label">Commands</h2>
+        <ul class="cmd-grid mono">
+          <li><strong>clean</strong> · interactive</li>
+          <li><strong>check</strong> · full dry run</li>
+          <li><strong>purge</strong> · idle builds</li>
+          <li><strong>analyze</strong> · disk TUI</li>
+          <li><strong>status</strong> · live health</li>
+          <li><strong>uninstall</strong> · app + data</li>
+          <li><strong>optimize</strong> · maintenance</li>
+          <li><strong>history</strong> · audit log</li>
+        </ul>
+      </div>
+
+      <div class="strip-col">
+        <h2 class="strip-label">Guardrails</h2>
+        <p class="strip-text">
+          Preview with <code>--dry-run</code> on every command. Asks for <code>sudo</code> only on system rows. App data moves to Trash. Active projects, Docker volumes, and your current snapshot stay untouched.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Inspired by Mole · Built for Arch and Omarchy</span>
+    <div class="footer-links">
+      <a href="https://github.com/guzhane/molarchy" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a href="https://github.com/guzhane/molarchy/blob/main/SPEC.md" target="_blank" rel="noopener noreferrer">Spec</a>
+      <a href="https://github.com/guzhane/molarchy/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT</a>
+    </div>
+  </footer>
+
+  <script>
+    const copyBtn = document.getElementById('copy-btn');
+    const installCmd = document.getElementById('install-cmd');
+    let resetTimer = null;
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(installCmd.textContent.trim());
+        copyBtn.textContent = 'Copied';
+      } catch {
+        copyBtn.textContent = 'Select text';
+      }
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        copyBtn.textContent = 'Copy';
+      }, 1800);
+    });
+  </script>
+</body>
+</html>

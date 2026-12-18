@@ -28,15 +28,17 @@ Reclaimable        15.2 GiB   dry run
 
 ## Install
 
-### AUR
+Requires `bash` ≥ 5.1, `jq`, `gum`, and `glib2` (all included on Omarchy).
 
 ```bash
-yay -S molarchy
+curl -fsSL https://raw.githubusercontent.com/guzhane/molarchy/main/install.sh | bash
 ```
+
+Downloads the latest prebuilt release (verified with `SHA256SUMS`) into `~/.local` — no Go toolchain needed.
 
 ### From source
 
-Requires `bash` ≥ 5.1, `jq`, `gum`, and `glib2` (all included on Omarchy), plus `go` to build `analyze` and `status`.
+Requires `go` in addition to the runtime dependencies above.
 
 ```bash
 git clone https://github.com/guzhane/molarchy && cd molarchy
